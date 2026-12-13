@@ -23,8 +23,8 @@ func TestDockerUpgradeFixture(t *testing.T) {
 	if filepath.Base(clean) != "data" || filepath.Base(filepath.Dir(clean)) != "fixture" || !strings.HasPrefix(filepath.Base(filepath.Dir(filepath.Dir(clean))), "narbe-upgrade-") {
 		t.Fatal("refuse non-disposable fixture directory")
 	}
-	// Open the stopped beta.5 database without running the candidate schema
-	// initializer: the upgrade itself must prove that migration works.
+	// Open the stopped predecessor database without running the candidate schema
+	// initializer so the test observes any schema changes made by the upgrade.
 	key, e := os.ReadFile(filepath.Join(clean, "master.key"))
 	if e != nil {
 		t.Fatal(e)
@@ -44,8 +44,21 @@ func TestDockerUpgradeFixture(t *testing.T) {
 	defer db.Close()
 	s := &Store{DB: db, aead: aead}
 	var tables int
-	if e = db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='screenings'").Scan(&tables); e != nil || tables != 0 {
-		t.Fatal("fixture must start with actual beta.5 schema", tables, e)
+	if e = db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='screenings'").Scan(&tables); e != nil {
+		t.Fatal(e)
+	}
+	switch os.Getenv("NARBE_DOCKER_UPGRADE_EXISTING_SCHEMA") {
+	case "2":
+		var version string
+		if e = db.QueryRow("SELECT value FROM settings WHERE key='connectivity_schema_version'").Scan(&version); e != nil || version != "2" || tables != 1 {
+			t.Fatal("fixture must start with connectivity schema v2", version, tables, e)
+		}
+	case "":
+		if tables != 0 {
+			t.Fatal("fixture must start before connectivity schema migration", tables)
+		}
+	default:
+		t.Fatal("unsupported fixture schema")
 	}
 	raw := []byte(`{"token":"fixture-not-a-real-cloud-credential"}`)
 	sealed, e := s.Seal(raw, "account:upgrade-fixture")

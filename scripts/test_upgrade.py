@@ -20,6 +20,8 @@ import urllib.request
 parser=argparse.ArgumentParser()
 parser.add_argument('--old-image',required=True)
 parser.add_argument('--new-image',required=True)
+parser.add_argument('--existing-connectivity-schema', action='store_true',
+                    help='Require the source image to already have connectivity schema v2 (beta.6 or later)')
 a=parser.parse_args()
 project='narbe-upgrade-test-'+secrets.token_hex(8)
 volume=project+'_narbe_data'
@@ -77,7 +79,7 @@ with tempfile.TemporaryDirectory(prefix='narbe-upgrade-') as tmp:
         assert next(m['Name'] for m in old['Mounts'] if m['Destination']=='/data')==volume
         compose('stop')
         read_snapshot('fixture')
-        subprocess.run(['go','test','./internal/store','-run','^TestDockerUpgradeFixture$','-count=1'],cwd=root,env={**env,'NARBE_DOCKER_UPGRADE_FIXTURE':str(d/'fixture/data')},check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        subprocess.run(['go','test','./internal/store','-run','^TestDockerUpgradeFixture$','-count=1'],cwd=root,env={**env,'NARBE_DOCKER_UPGRADE_FIXTURE':str(d/'fixture/data'),'NARBE_DOCKER_UPGRADE_EXISTING_SCHEMA':'2' if a.existing_connectivity_schema else ''},check=True)
         archive=io.BytesIO()
         with tarfile.open(fileobj=archive,mode='w') as tar:
             for file in (d/'fixture/data').iterdir():
@@ -106,9 +108,14 @@ with tempfile.TemporaryDirectory(prefix='narbe-upgrade-') as tmp:
         after=read_snapshot('after')
         assert before[0]==after[0] and before[2:4]==after[2:4],'master.key, credentials or historical jobs changed'
         previous_settings=dict(before[1]);current_settings=dict(after[1])
-        assert 'connectivity_schema_version' not in previous_settings and current_settings.pop('connectivity_schema_version',None)=='2'
+        if a.existing_connectivity_schema:
+            assert previous_settings.get('connectivity_schema_version') == '2'
+            assert before[4] == after[4], 'existing connectivity schema changed'
+        else:
+            assert 'connectivity_schema_version' not in previous_settings and current_settings.pop('connectivity_schema_version',None)=='2'
+            assert before[4] == {}, 'source image already had a connectivity schema'
         assert previous_settings==current_settings,'original password or encrypted proxy settings changed'
-        assert before[4]=={} and 'next_run' in after[4]['screenings'] and 'deleted' in after[4]['probes']
+        assert 'next_run' in after[4]['screenings'] and 'deleted' in after[4]['probes']
         assert {'screening_controls','probe_tasks','probe_enrollments'}.issubset(after[4]['tables'])
         compose('up','-d','--no-build','--pull','never','--force-recreate','--wait')
         assert login(replacement)[0]==200
