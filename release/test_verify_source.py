@@ -367,14 +367,14 @@ class TestReleaseSourceGate(unittest.TestCase):
     save=SourceGate.save
     def setUp(self):
         import json
-        self.tmp=tempfile.TemporaryDirectory(prefix='narbe-beta6-gate-');self.previous=Path.cwd();os.chdir(self.tmp.name);self.addCleanup(self.cleanup)
+        self.tmp=tempfile.TemporaryDirectory(prefix='narbe-beta7-gate-');self.previous=Path.cwd();os.chdir(self.tmp.name);self.addCleanup(self.cleanup)
         self.run_git('init','-q');self.run_git('config','user.name','Fixture');self.run_git('config','user.email','fixture@example.invalid')
         for p in gate.TEST_RELEASE_FILES|{'cmd/narbe/main.go','internal/cloud/aws.go','Dockerfile','Dockerfile.probe','go.mod','go.sum','.dockerignore','.github/workflows/ci.yml','scripts/test_runtime.py'}:self.write(p,'original source\n')
         for p in ['release/publish.sh','release/install-probe.sh']:Path(p).chmod(0o755)
         self.write('internal/web/assets/connectivity-ui.js','old deployment\n')
         self.baseline=self.save();previous=gate.TEST_APPLICATION_BASELINE;gate.TEST_APPLICATION_BASELINE=self.baseline;self.addCleanup(setattr,gate,'TEST_APPLICATION_BASELINE',previous)
         previous_ui=gate.TEST_UI_REPLACEMENTS;gate.TEST_UI_REPLACEMENTS=[('old deployment','new deployment')];self.addCleanup(setattr,gate,'TEST_UI_REPLACEMENTS',previous_ui)
-        self.auth={'mode':gate.TEST_MODE,'authorizedBy':'Owner','authorizationDate':'2026-11-20','authorizationText':'发布新的测试版本','manualIndependentReview':'not-performed-for-this-candidate','applicationBaselineSha':self.baseline,'version':gate.TEST_VERSION}
+        self.auth={'mode':gate.TEST_MODE,'authorizedBy':'Owner','authorizationDate':'2026-12-13','authorizationText':'发布镜像','manualIndependentReview':'not-performed-for-this-candidate','applicationBaselineSha':self.baseline,'version':gate.TEST_VERSION}
         self.write('release/OWNER_AUTHORIZATION.json',json.dumps(self.auth,ensure_ascii=False));self.write('release/VERSION',gate.TEST_VERSION+'\n');self.write('internal/web/assets/connectivity-ui.js','new deployment\n');self.head=self.save()
     def check(self,head=None,authorized=None):return gate.verify_test_release(authorized or self.head,head or self.run_git('rev-parse','HEAD'))
     def test_exact_source_truthful_owner_authorization_passes(self):
@@ -437,11 +437,12 @@ class WorkflowContract(unittest.TestCase):
 
     def test_old_review_variables_cannot_enable_owner_release(self):
         self.assertNotIn('_REVIEWED_SHA',WORKFLOW)
-        self.assertIn('vars.NARBE_BETA6_OWNER_AUTHORIZED_SHA',WORKFLOW)
+        self.assertIn('vars.NARBE_BETA7_OWNER_AUTHORIZED_SHA',WORKFLOW)
         self.assertNotIn('NARBE_BETA5_OWNER_AUTHORIZED_SHA',WORKFLOW)
-        self.assertIn("vars.NARBE_BETA6_OWNER_AUTHORIZED_SHA != ''",WORKFLOW)
+        self.assertNotIn('NARBE_BETA6_OWNER_AUTHORIZED_SHA',WORKFLOW)
+        self.assertIn("vars.NARBE_BETA7_OWNER_AUTHORIZED_SHA != ''",WORKFLOW)
         self.assertIn('test "$AUTHORIZED_SOURCE_SHA" = "$GITHUB_SHA"',WORKFLOW)
-        self.assertIn('narbe-v0.1.0-beta.6-release',WORKFLOW)
+        self.assertIn('narbe-v0.1.0-beta.7-release',WORKFLOW)
 
     def test_package_write_waits_for_source_exact_ci_and_both_native_builds(self):
         publish=WORKFLOW.split('  publish:',1)[1].split('  verify-published:',1)[0]
@@ -466,11 +467,12 @@ class WorkflowContract(unittest.TestCase):
         self.assertNotIn('releaseReviewedSha=',PUBLISH)
         self.assertNotIn('"$image:latest"',PUBLISH)
 
-    def test_native_published_installs_pull_anonymously_and_keep_beta5_upgrade(self):
+    def test_native_published_installs_pull_anonymously_and_keep_beta6_upgrade(self):
         self.assertIn('ubuntu-24.04-arm',WORKFLOW)
         self.assertIn('amd64:x86_64|arm64:aarch64',WORKFLOW)
         self.assertIn('release/test_install.py --image "$image"',WORKFLOW)
-        self.assertIn('v0.1.0-beta.5@sha256:bd27a852',WORKFLOW)
+        self.assertIn('v0.1.0-beta.6@sha256:264997b4',WORKFLOW)
+        self.assertIn('--new-image "$image" --existing-connectivity-schema',WORKFLOW)
         pulls=WORKFLOW.split('  verify-published:',1)[1].split('  bundle:',1)[0]
         self.assertNotIn('docker login',pulls);self.assertNotIn('GH_TOKEN',pulls)
         self.assertIn('test ! -e "$DOCKER_CONFIG/config.json"',pulls)

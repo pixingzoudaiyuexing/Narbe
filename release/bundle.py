@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package a verified beta.6 manager and Probe release without false review claims."""
+"""Package a verified beta.7 manager and Probe release without false review claims."""
 import argparse
 import hashlib
 import io
@@ -8,9 +8,9 @@ import re
 from pathlib import Path
 import tarfile
 
-VERSION='v0.1.0-beta.6'
+VERSION='v0.1.0-beta.7'
 MODE='owner-authorized-test-release'
-BASELINE='8d36215df29d2c1bb854c61afcc00d4582c7fc8f'
+BASELINE='b83a220aab79ff6eaf495f9e6f8335f3b1d876a5'
 IMAGE='ghcr.io/pixingzoudaiyuexing/narbe'
 WORKFLOW_PATTERN=r'https://github\.com/pixingzoudaiyuexing/Narbe/actions/runs/[0-9]+'
 FORBIDDEN={'applicationReviewedSha','releaseReviewedSha','deliveryEvidenceSha','independentReview'}
@@ -32,7 +32,7 @@ def validate(record):
     require(record.get('authorizedSourceSha')==source and record.get('applicationBaselineSha')==BASELINE,'Wrong authorized source or tested application baseline')
     require(record.get('releaseMode')==MODE and record.get('version')==VERSION and record.get('image')==IMAGE,'Invalid release identity or authorization mode')
     auth=record.get('ownerAuthorization',{})
-    expected={'mode':MODE,'authorizedBy':'Owner','authorizationDate':'2026-11-20','authorizationText':'发布新的测试版本','manualIndependentReview':'not-performed-for-this-candidate','applicationBaselineSha':BASELINE,'version':VERSION}
+    expected={'mode':MODE,'authorizedBy':'Owner','authorizationDate':'2026-12-13','authorizationText':'发布镜像','manualIndependentReview':'not-performed-for-this-candidate','applicationBaselineSha':BASELINE,'version':VERSION}
     require(isinstance(auth,dict) and all(auth.get(k)==v for k,v in expected.items()) and not FORBIDDEN.intersection(auth),'Missing or false Owner authorization')
     gate=record.get('sourceGate',{})
     require(isinstance(gate,dict) and not FORBIDDEN.intersection(gate),'Source gate cannot claim independent review')

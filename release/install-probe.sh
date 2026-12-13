@@ -13,7 +13,7 @@ regular probe-compose.yaml || fail '缺少普通文件 probe-compose.yaml。'
 # Do not source an environment file as shell code. Only the exact released
 # package/tag and an immutable digest are accepted; no latest/local build.
 image_lock=$(cat probe-image.env)
-[[ "$image_lock" =~ ^NARBE_PROBE_IMAGE=ghcr\.io/pixingzoudaiyuexing/narbe:v0\.1\.0-beta\.6-probe@sha256:[0-9a-f]{64}$ ]] || fail '探针镜像锁无效；必须使用 beta.6 正式版本和 SHA-256 Digest。'
+[[ "$image_lock" =~ ^NARBE_PROBE_IMAGE=ghcr\.io/pixingzoudaiyuexing/narbe:v0\.1\.0-beta\.7-probe@sha256:[0-9a-f]{64}$ ]] || fail '探针镜像锁无效；必须使用 beta.7 正式版本和 SHA-256 Digest。'
 
 if [ ! -e probe.env ] && [ ! -L probe.env ]; then
   [ "$mode" = up ] || fail '尚未安装探针，请先运行 ./install-probe.sh。'

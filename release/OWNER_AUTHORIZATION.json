@@ -1,9 +1,9 @@
 {
   "mode": "owner-authorized-test-release",
   "authorizedBy": "Owner",
-  "authorizationDate": "2026-11-20",
-  "authorizationText": "发布新的测试版本",
+  "authorizationDate": "2026-12-13",
+  "authorizationText": "发布镜像",
   "manualIndependentReview": "not-performed-for-this-candidate",
-  "applicationBaselineSha": "8d36215df29d2c1bb854c61afcc00d4582c7fc8f",
-  "version": "v0.1.0-beta.6"
+  "applicationBaselineSha": "b83a220aab79ff6eaf495f9e6f8335f3b1d876a5",
+  "version": "v0.1.0-beta.7"
 }

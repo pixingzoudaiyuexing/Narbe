@@ -1,6 +1,6 @@
-# Narbe v0.1.0-beta.6 安装、升级与回滚
+# Narbe v0.1.0-beta.7 安装、升级与回滚
 
-**已获 Owner 授权，发行执行中；是否已发布以实际 GitHub Pre-release、成功工作流和公开附件为准。** 本轮路径为 `owner-authorized-test-release`；本候选没有新的人工独立复审，不宣称 Reviewer PASS，也不借用 beta.5 的免人工复审授权。发布来源固定为已验证功能候选 `8d36215df29d2c1bb854c61afcc00d4582c7fc8f` 的可追溯后继，要求实际发行 SHA 对应的完整 CI、原生双架构运行、公开回拉及升级验收成功。
+本版在 Linode 账单页显示活动赠金的总剩余、本月可抵扣金额和到期时间。管理端与 Probe 使用 Go 1.26.12 构建。已发布镜像与对应源码可在 Release 的发行证据中核对。
 
 Go + SQLite、单个非 root 容器，支持 Linux AMD64 / ARM64 和 AWS、Azure、Linode、DigitalOcean。需要 Docker Engine、Compose v2、Bash、curl、tar、sha256sum；服务器无需 Go、Node.js、MySQL 或 Redis，不自动修改系统 Docker。测试版不宣称生产稳定。
 
@@ -10,11 +10,11 @@ Go + SQLite、单个非 root 容器，支持 Linux AMD64 / ARM64 和 AWS、Azure
 
 ```bash
 mkdir -m 700 narbe-beta6 && cd narbe-beta6
-curl -fL --retry 3 -o narbe-v0.1.0-beta.6-install.tar.gz https://github.com/pixingzoudaiyuexing/Narbe/releases/download/v0.1.0-beta.6/narbe-v0.1.0-beta.6-install.tar.gz
-curl -fL --retry 3 -o SHA256SUMS https://github.com/pixingzoudaiyuexing/Narbe/releases/download/v0.1.0-beta.6/SHA256SUMS
-curl -fL --retry 3 -o release-evidence.json https://github.com/pixingzoudaiyuexing/Narbe/releases/download/v0.1.0-beta.6/release-evidence.json
+curl -fL --retry 3 -o narbe-v0.1.0-beta.7-install.tar.gz https://github.com/pixingzoudaiyuexing/Narbe/releases/download/v0.1.0-beta.7/narbe-v0.1.0-beta.7-install.tar.gz
+curl -fL --retry 3 -o SHA256SUMS https://github.com/pixingzoudaiyuexing/Narbe/releases/download/v0.1.0-beta.7/SHA256SUMS
+curl -fL --retry 3 -o release-evidence.json https://github.com/pixingzoudaiyuexing/Narbe/releases/download/v0.1.0-beta.7/release-evidence.json
 sha256sum -c SHA256SUMS
-tar -xzf narbe-v0.1.0-beta.6-install.tar.gz
+tar -xzf narbe-v0.1.0-beta.7-install.tar.gz
 ./install.sh
 ```
 
@@ -48,7 +48,7 @@ docker compose --env-file .env --env-file image.env -f compose.yaml restart
 
 可再次运行 `./install.sh`，不覆盖已有数据库或密码文件。日志 5MB×3，禁止长期 debug 或记录凭据。默认项目 `narbe`、Volume `narbe_narbe_data`；实际身份以原部署为准，不能假设示例就是 Owner 环境。
 
-## beta.5 → beta.6（正式发行后）
+## beta.6 → beta.7（正式发行后）
 
 **不要把新包解压覆盖旧目录，也不要在新目录启动一个不同项目。** 只更新原目录的 `image.env`，继续使用原 Compose、`.env`、secrets、项目名和数据 Volume；这样保留端口、Origin、管理员密码及加密云账号。执行前先处理 queued/running，结果未知的云写必须核实；重启取消 queued，不自动重放 unknown。
 
@@ -58,7 +58,7 @@ docker compose --env-file .env --env-file image.env -f compose.yaml restart
 (
 set -euo pipefail
 umask 077
-read -r -p '实际 beta.5 安装目录（绝对路径）: ' old_dir
+read -r -p '实际 beta.6 安装目录（绝对路径）: ' old_dir
 cd "$old_dir"
 old_dir=$(pwd -P)
 test -f .env && test -f image.env && test -f compose.yaml
@@ -68,7 +68,7 @@ if env | grep -q '^COMPOSE_'; then
   echo '检测到 COMPOSE_*；请使用已核实的原部署命令进行等价升级。' >&2; exit 1
 fi
 docker ps -a --filter label=com.docker.compose.service=narbe --format 'table {{.ID}}	{{.Names}}	{{.Image}}'
-read -r -p '上方现有 beta.5 Narbe 容器 ID: ' selected
+read -r -p '上方现有 beta.6 Narbe 容器 ID: ' selected
 container=$(docker inspect --format '{{.Id}}' "$selected")
 project=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$container")
 workdir=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$container")
@@ -82,12 +82,12 @@ actual=$("${compose[@]}" ps -aq narbe)
 test -n "$actual" && test "$(docker inspect --format '{{.Id}}' "$actual")" = "$container"
 volume=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{if eq .Type "volume"}}{{.Name}}{{end}}{{end}}{{end}}' "$container")
 test -n "$volume"
-# 只接受正式 beta.5 镜像作为此升级命令的起点；不猜测其他候选/定制构建。
-beta5_image=ghcr.io/pixingzoudaiyuexing/narbe:v0.1.0-beta.5@sha256:bd27a8523fb2221ab5b66778a4e9408800281dcfc6c7dfc9d543e4117afea070
-docker pull "$beta5_image"
-beta5_id=$(docker image inspect --format '{{.Id}}' "$beta5_image")
-test "$(docker inspect --format '{{.Image}}' "$container")" = "$beta5_id" || {
-  echo '当前镜像不是正式 beta.5；不自动改动，请核实原版本。' >&2; exit 1;
+# 只接受正式 beta.6 镜像作为此升级命令的起点；不猜测其他候选/定制构建。
+beta6_image=ghcr.io/pixingzoudaiyuexing/narbe:v0.1.0-beta.6@sha256:264997b432437003150501175ffc35f5ea6cec4025f16e502a0092279439bbc9
+docker pull "$beta6_image"
+beta6_id=$(docker image inspect --format '{{.Id}}' "$beta6_image")
+test "$(docker inspect --format '{{.Image}}' "$container")" = "$beta6_id" || {
+  echo '当前镜像不是正式 beta.6；不自动改动，请核实原版本。' >&2; exit 1;
 }
 printf '原目录=%s\n项目=%s\n数据 Volume=%s\n' "$old_dir" "$project" "$volume"
 "${compose[@]}" ps
@@ -97,17 +97,17 @@ read -r -p '已核实上述身份，且已处理运行中／未知云任务？�
 test "$confirmed" = yes
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-curl -fL --retry 3 -o "$stage/narbe-v0.1.0-beta.6-install.tar.gz" https://github.com/pixingzoudaiyuexing/Narbe/releases/download/v0.1.0-beta.6/narbe-v0.1.0-beta.6-install.tar.gz
-curl -fL --retry 3 -o "$stage/SHA256SUMS" https://github.com/pixingzoudaiyuexing/Narbe/releases/download/v0.1.0-beta.6/SHA256SUMS
-curl -fL --retry 3 -o "$stage/release-evidence.json" https://github.com/pixingzoudaiyuexing/Narbe/releases/download/v0.1.0-beta.6/release-evidence.json
+curl -fL --retry 3 -o "$stage/narbe-v0.1.0-beta.7-install.tar.gz" https://github.com/pixingzoudaiyuexing/Narbe/releases/download/v0.1.0-beta.7/narbe-v0.1.0-beta.7-install.tar.gz
+curl -fL --retry 3 -o "$stage/SHA256SUMS" https://github.com/pixingzoudaiyuexing/Narbe/releases/download/v0.1.0-beta.7/SHA256SUMS
+curl -fL --retry 3 -o "$stage/release-evidence.json" https://github.com/pixingzoudaiyuexing/Narbe/releases/download/v0.1.0-beta.7/release-evidence.json
 (cd "$stage" && sha256sum -c SHA256SUMS)
-tar -xzf "$stage/narbe-v0.1.0-beta.6-install.tar.gz" -C "$stage" image.env
+tar -xzf "$stage/narbe-v0.1.0-beta.7-install.tar.gz" -C "$stage" image.env
 test "$(wc -l < "$stage/image.env")" -eq 1
-grep -Eq '^NARBE_IMAGE=ghcr[.]io/pixingzoudaiyuexing/narbe:v0[.]1[.]0-beta[.]6@sha256:[0-9a-f]{64}$' "$stage/image.env"
+grep -Eq '^NARBE_IMAGE=ghcr[.]io/pixingzoudaiyuexing/narbe:v0[.]1[.]0-beta[.]7@sha256:[0-9a-f]{64}$' "$stage/image.env"
 # 先拉取已验包中的不可变镜像；此时仍未更改原配置。
 image=$(sed -n 's/^NARBE_IMAGE=//p' "$stage/image.env")
 docker pull "$image"
-backup=$(mktemp -d "$(dirname "$old_dir")/narbe-before-beta6-$(date +%Y%m%d-%H%M%S)-XXXXXX")
+backup=$(mktemp -d "$(dirname "$old_dir")/narbe-before-beta7-$(date +%Y%m%d-%H%M%S)-XXXXXX")
 chmod 700 "$backup"
 "${compose[@]}" stop narbe
 "${compose[@]}" cp narbe:/data "$backup/data"
@@ -130,7 +130,7 @@ printf '请用原管理员密码登录，核对云账号、端口与 Origin。�
 )
 ```
 
-命令只拉取发布镜像，不创建／重装／删除云资源。失败时不要删除备份或 Volume；停止后的失败不会自动启动另一版本，更不会自动重试云任务。升级完成前不删除 beta.5 镜像。密码目录保持 0700、挂载文件按原部署权限保留，不公开上传配置、密码、数据库或 key。
+命令只拉取发布镜像，不创建／重装／删除云资源。失败时不要删除备份或 Volume；停止后的失败不会自动启动另一版本，更不会自动重试云任务。升级完成前不删除 beta.6 镜像。密码目录保持 0700、挂载文件按原部署权限保留，不公开上传配置、密码、数据库或 key。
 
 ## 并发、自动改密和密码输入
 
@@ -160,7 +160,7 @@ Probe 是独立可选单容器，不是管理端的数据库或运行时依赖�
 ./install-probe.sh
 ```
 
-按脚本提示填写管理端 HTTPS Origin 和一次性注册凭据；凭据应通过隐藏输入/受限文件传递，不写进命令历史、普通日志或聊天。脚本默认拉取 `probe-image.env` 中 `ghcr.io/pixingzoudaiyuexing/narbe:v0.1.0-beta.6-probe@sha256:实际发行digest`，无需 Go 编译或服务器 build。探针身份保存在独立持久化 Volume，身份文件为 `0600`；保留它以便重启沿用身份。安装脚本显示实际 Compose 配置和运行命令，使用同一参数检查状态、日志、停止、重启；不要删除身份 Volume 后复用已消费的注册凭据。
+按脚本提示填写管理端 HTTPS Origin 和一次性注册凭据；凭据应通过隐藏输入/受限文件传递，不写进命令历史、普通日志或聊天。脚本默认拉取 `probe-image.env` 中 `ghcr.io/pixingzoudaiyuexing/narbe:v0.1.0-beta.7-probe@sha256:实际发行digest`，无需 Go 编译或服务器 build。探针身份保存在独立持久化 Volume，身份文件为 `0600`；保留它以便重启沿用身份。安装脚本显示实际 Compose 配置和运行命令，使用同一参数检查状态、日志、停止、重启；不要删除身份 Volume 后复用已消费的注册凭据。
 
 先用容器执行 `egress` 只读出口自检，将实际公网 IP 登记到 Narbe 探针页；国内角色必须独立核实为 CN。端口白名单默认 `22,80,443,8443,8080`，需要其他端口时在探针自己的环境文件精确配置。任何私网、Metadata、保留地址和任意扫描请求都会被拒绝。控制连接和检测有界超时、响应大小与并发，任务租约防重放。健康只证明近期控制面心跳，不等于目标国内可达。
 
@@ -168,14 +168,12 @@ Linux Docker bridge、macOS Docker Desktop、Clash/TUN/VPN 的实际出口可能
 
 ## 回滚限制
 
-**beta.5 不认识 beta.6 新增的探针与 IP 工作流持久化状态。保留 beta.5 镜像不等于 beta.6 数据可无损回滚。** 不要让旧版本接手进行中的自动筛选任务；停机前先停止流程并核实仍存在的云资源和未知云写。
-
-本轮验证的是 beta.5→beta.6，不是升级后数据库的反向兼容。必要回滚时先停止 beta.6 并另存升级后数据，依据完整的**升级前 beta.5 备份**恢复到隔离 Volume 核实，再由操作者决定切换原项目。只还原旧镜像不保证兼容；不要覆盖或删除唯一数据库、master.key，不能在有未核实云写时自动回滚或重试。
+beta.6 和 beta.7 使用相同的 SQLite schema。回滚前先核对正在运行及结果待核实的云任务，保存当前数据，再用升级前的 Compose 配置、SQLite 和 `master.key` 备份在隔离 Volume 中验证。恢复数据库不会撤销升级后已发生的云端操作。
 
 禁止 `docker compose down -v`、删除正式 Volume、全局 prune、丢弃／替换唯一 master.key。缺少原 key 不能解密凭据。安装器不执行云创建、重装、删除或资金操作。
 
 ## 来源与发行证据
 
-正式安装包为 `narbe-v0.1.0-beta.6-install.tar.gz`，公开附件包括 `SHA256SUMS` 和 `release-evidence.json`，无需登录 Actions 下载离线候选。管理端和 Probe 都属于公开 GHCR 的同一 Narbe Package，分别使用 `v0.1.0-beta.6` 与 `v0.1.0-beta.6-probe`，两者均由包内环境文件固定 Index Digest，不能使用占位符安装或推导为 latest。
+正式安装包为 `narbe-v0.1.0-beta.7-install.tar.gz`，公开附件包括 `SHA256SUMS` 和 `release-evidence.json`，无需登录 Actions 下载离线候选。管理端和 Probe 都属于公开 GHCR 的同一 Narbe Package，分别使用 `v0.1.0-beta.7` 与 `v0.1.0-beta.7-probe`，两者均由包内环境文件固定 Index Digest，不能使用占位符安装或推导为 latest。
 
 包内 `release.json` 与外部证据记录 `releaseMode=owner-authorized-test-release`、`manualIndependentReview=not-performed-for-this-candidate`、Owner 发布授权、已验证功能基线、实际固定源码 SHA、同源码成功 CI、管理端及 Probe 的 Index/两架构 Manifest Digest 和发行 Actions URL。不填写虚假的 Reviewer PASS 或已审核 SHA。GHCR 写权限只在来源与前置验证成功后授予发布 Job，不覆盖历史版本，不自动升级 Owner 环境。公开可安装状态以成功发行工作流、公开匿名回拉和实际可下载附件为准。

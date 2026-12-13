@@ -22,7 +22,7 @@ import threading
 import time
 
 HERE = Path(__file__).resolve().parent
-IMAGE_PREFIX = "ghcr.io/pixingzoudaiyuexing/narbe:v0.1.0-beta.6-probe@sha256:"
+IMAGE_PREFIX = "ghcr.io/pixingzoudaiyuexing/narbe:v0.1.0-beta.7-probe@sha256:"
 
 
 def prepare(path, image=IMAGE_PREFIX + "0" * 64):
@@ -45,7 +45,7 @@ def offline():
         commands = tmp / "docker-commands"
         bin_dir = tmp / "bin"
         bin_dir.mkdir()
-        (bin_dir / "docker").write_text("#!/usr/bin/env python3\nimport os,sys\nif sys.argv[1:2]==['compose'] and 'version' not in sys.argv:\n assert os.environ['NARBE_PROBE_IMAGE']=='ghcr.io/pixingzoudaiyuexing/narbe:v0.1.0-beta.6-probe@sha256:'+'0'*64\n assert os.environ['NARBE_PROBE_CONTROL_URL']=='https://narbe.example.com'\n assert os.environ['NARBE_PROBE_ALLOWED_PORTS']=='22,80,443,8443,8080'\n assert os.environ['NARBE_PROBE_NETWORK_MODE']=='bridge'\nwith open(os.environ['NARBE_TEST_COMMANDS'],'a') as f: f.write(repr(sys.argv[1:])+'\\n')\n")
+        (bin_dir / "docker").write_text("#!/usr/bin/env python3\nimport os,sys\nif sys.argv[1:2]==['compose'] and 'version' not in sys.argv:\n assert os.environ['NARBE_PROBE_IMAGE']=='ghcr.io/pixingzoudaiyuexing/narbe:v0.1.0-beta.7-probe@sha256:'+'0'*64\n assert os.environ['NARBE_PROBE_CONTROL_URL']=='https://narbe.example.com'\n assert os.environ['NARBE_PROBE_ALLOWED_PORTS']=='22,80,443,8443,8080'\n assert os.environ['NARBE_PROBE_NETWORK_MODE']=='bridge'\nwith open(os.environ['NARBE_TEST_COMMANDS'],'a') as f: f.write(repr(sys.argv[1:])+'\\n')\n")
         (bin_dir / "docker").chmod(0o755)
         env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ["PATH"], NARBE_TEST_COMMANDS=str(commands), NARBE_PROBE_IMAGE="stale-development-image", NARBE_PROBE_CONTROL_URL="http://stale.invalid", NARBE_PROBE_ALLOWED_PORTS="1", NARBE_PROBE_NETWORK_MODE="host")
         token = secrets.token_urlsafe(40)
@@ -116,7 +116,7 @@ def runtime(args):
     info = json.loads(docker("image", "inspect", image))[0]
     labels = info["Config"]["Labels"]
     assert labels["io.narbe.project"] == "Narbe"
-    assert labels["org.opencontainers.image.version"] == "v0.1.0-beta.6"
+    assert labels["org.opencontainers.image.version"] == "v0.1.0-beta.7"
     assert not args.revision or labels["org.opencontainers.image.revision"] == args.revision
     native = {"aarch64": "arm64", "x86_64": "amd64"}.get(docker("info", "--format", "{{.Architecture}}"), docker("info", "--format", "{{.Architecture}}"))
     assert info["Architecture"] == native and (not args.arch or native == args.arch)
@@ -173,7 +173,7 @@ def runtime(args):
                     else:
                         assert self.path == "/probe/v1/poll"
                         assert self.headers.get("Authorization") == "Bearer " + identity_token
-                        assert body.get("version") == "v0.1.0-beta.6"
+                        assert body.get("version") == "v0.1.0-beta.7"
                         assert {"egressIP", "egressCountry", "egressObservedAt", "egressSource"} <= body.keys()
                         with lock:
                             polls.append(body)
