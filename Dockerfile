@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/oss/go/microsoft/golang:1.26.10-bookworm@sha256:7b55d3a69ad61f6980d0a9e3b60368a909000839fad24aef72c210bd5c8982c1 AS build
+FROM mcr.microsoft.com/oss/go/microsoft/golang:1.26.12-bookworm@sha256:e54d93f16133d1d4faafd0ab86d077de8b0493d90e3bf0162ae082e6fc688128 AS build
 WORKDIR /src
 ARG GOPROXY=https://proxy.golang.org,direct
 ENV CGO_ENABLED=0 GOEXPERIMENT=nosystemcrypto GOTELEMETRY=off

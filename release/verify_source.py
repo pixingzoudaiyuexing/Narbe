@@ -92,7 +92,7 @@ def clean_build_inputs(head):
         raise ValueError('Tracked working tree differs from the authorized release')
     raw = subprocess.check_output(['git', 'ls-files', '--others', '-z', '--',
                                    'cmd', 'internal', 'scripts', 'release', '.github',
-                                   'Dockerfile', '.dockerignore', 'compose.yaml',
+                                   'Dockerfile', 'Dockerfile.probe', '.dockerignore', 'compose.yaml', 'candidate', 'deploy',
                                    'go.mod', 'go.sum', 'package.json', 'package-lock.json'])
     if raw:
         raise ValueError('Untracked executable/build input: ' +
@@ -166,16 +166,75 @@ def verify(app, release, head):
             'postReviewTextChanges': sorted(changed(release, head))}
 
 
+# beta.8 is an explicit Owner test-release authorization, not a claim that the
+# candidate received a new formal Independent Reviewer verdict.
+TEST_VERSION='v0.1.0-beta.8'
+TEST_MODE='owner-authorized-test-release'
+TEST_APPLICATION_BASELINE='84af0a499a486889999c8623e5ccb22f32292eeb'
+TEST_RELEASE_FILES=frozenset({
+ '.github/workflows/release.yml',
+ 'release/VERSION','release/publish.sh','release/verify_source.py','release/test_verify_source.py',
+ 'release/verify_ci.py','release/test_verify_ci.py','release/bundle.py','release/test_bundle.py',
+ 'release/OWNER_AUTHORIZATION.json','release/README.md','release/NOTES.md',
+ 'release/probe-compose.yaml','release/install-probe.sh','release/test_probe_install.py','release/verify_images.py','release/test_verify_images.py',
+ 'README.md','internal/web/assets/connectivity-ui.js',
+})
+# The sole application-file exception is a literal deployment-instructions
+# update. Populated with the exact reviewed old/new text; arbitrary JS fails.
+TEST_UI_REPLACEMENTS=[
+ ('使用正式测试版 <span class="mono">v0.1.0-beta.7</span>',
+  '使用正式测试版 <span class="mono">v0.1.0-beta.8</span>'),
+ ('从 GitHub 的 Narbe v0.1.0-beta.7 Release',
+  '从 GitHub 的 Narbe v0.1.0-beta.8 Release'),
+]
+
+def verify_test_release(authorized,head):
+ authorized,head=commit(authorized),commit(head)
+ if authorized!=head:raise ValueError('Owner authorization requires the exact source SHA; no later changes allowed')
+ baseline=commit(TEST_APPLICATION_BASELINE);ancestor(baseline,head)
+ differences=changed(baseline,head)
+ unapproved=differences-TEST_RELEASE_FILES
+ if unapproved:raise ValueError('Unauthorized application/build input changes: '+', '.join(sorted(unapproved)))
+ for path in TEST_RELEASE_FILES:
+  mode='100755' if path in {'release/publish.sh','release/install-probe.sh'} else '100644'
+  if not git('ls-tree',head,'--',path).startswith(mode+' blob '):raise ValueError('Test release file must retain its regular file type/mode: '+path)
+  raw=subprocess.check_output(['git','show',head+':'+path]);text=raw.decode('utf-8')
+  if any(ord(c)<32 and c not in '\t\r\n' for c in text):raise ValueError('Test release files must be ordinary UTF-8 text: '+path)
+ ui='internal/web/assets/connectivity-ui.js'
+ expected_ui=subprocess.check_output(['git','show',baseline+':'+ui]).decode('utf-8')
+ for old,new in TEST_UI_REPLACEMENTS:
+  if expected_ui.count(old)!=1:raise ValueError('UI deployment-copy baseline changed')
+  expected_ui=expected_ui.replace(old,new,1)
+ if subprocess.check_output(['git','show',head+':'+ui]).decode('utf-8')!=expected_ui:raise ValueError('Unauthorized frontend change beyond deployment instructions')
+ authorization=json.loads(git('show',head+':release/OWNER_AUTHORIZATION.json'))
+ expected={'mode':TEST_MODE,'authorizedBy':'Owner','authorizationDate':'2026-12-17',
+  'authorizationText':'发布镜像','manualIndependentReview':'not-performed-for-this-candidate',
+  'applicationBaselineSha':baseline,'version':TEST_VERSION}
+ if any(authorization.get(k)!=v for k,v in expected.items()):raise ValueError('Explicit current Owner test-release authorization is missing or inconsistent')
+ forbidden={'applicationReviewedSha','releaseReviewedSha','independentReview','deliveryEvidenceSha'}
+ if forbidden.intersection(authorization):raise ValueError('Owner test release must not impersonate independent review')
+ if git('show',head+':release/VERSION')!=TEST_VERSION:raise ValueError('Test release version does not match beta.8')
+ clean_build_inputs(head)
+ return {'releaseMode':TEST_MODE,'sourceSha':head,'authorizedSourceSha':authorized,
+  'applicationBaselineSha':baseline,'ownerAuthorization':authorization,'version':TEST_VERSION,
+  'releaseConfigurationChanges':sorted(differences)}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--application')
     parser.add_argument('--release')
     parser.add_argument('--owner-authorized-source')
+    parser.add_argument('--owner-authorized-test-source')
     parser.add_argument('--head', required=True)
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
     try:
-        if args.owner_authorized_source is not None:
+        if args.owner_authorized_test_source is not None:
+            if args.application is not None or args.release is not None or args.owner_authorized_source is not None:
+                raise ValueError('Test release, historical waiver and review paths cannot be mixed')
+            record=verify_test_release(args.owner_authorized_test_source,args.head)
+        elif args.owner_authorized_source is not None:
             if args.application is not None or args.release is not None:
                 raise ValueError('Owner waiver and independent-review paths cannot be mixed')
             record = verify_owner(args.owner_authorized_source, args.head)

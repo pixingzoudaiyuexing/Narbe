@@ -35,6 +35,7 @@ type App struct {
 	inventories    map[string]*inventoryEntry
 	inventorySlots chan struct{}
 	advancedSlots  chan struct{}
+	connectivity   connectivityRuntime
 }
 type account struct {
 	ID       string `json:"id"`
@@ -44,33 +45,39 @@ type account struct {
 	Revision int    `json:"revision"`
 }
 type mutation struct {
-	NetworkRevision int                 `json:"networkRevision,omitempty"`
-	Advanced        *cloud.LinodeChange `json:"advanced,omitempty"`
-	ID              string              `json:"id"`
-	AccountID       string              `json:"accountId"`
-	Action          string              `json:"action"`
-	Region          string              `json:"region"`
-	Target          string              `json:"target"`
-	Name            string              `json:"name"`
-	Spec            cloud.Spec          `json:"spec"`
-	Confirmation    string              `json:"confirmation"`
-	ConfirmName     string              `json:"confirmName"`
-	AccountRevision int                 `json:"accountRevision"`
+	Quantity          int                 `json:"quantity,omitempty"`
+	RememberCreate    bool                `json:"rememberCreate,omitempty"`
+	ReusePasswordFrom string              `json:"reusePasswordFrom,omitempty"`
+	IPChange          *cloud.IPChange     `json:"ipChange,omitempty"`
+	Screening         *screeningConfig    `json:"screening,omitempty"`
+	NetworkRevision   int                 `json:"networkRevision,omitempty"`
+	Advanced          *cloud.LinodeChange `json:"advanced,omitempty"`
+	ID                string              `json:"id"`
+	AccountID         string              `json:"accountId"`
+	Action            string              `json:"action"`
+	Region            string              `json:"region"`
+	Target            string              `json:"target"`
+	Name              string              `json:"name"`
+	Spec              cloud.Spec          `json:"spec"`
+	Confirmation      string              `json:"confirmation"`
+	ConfirmName       string              `json:"confirmName"`
+	AccountRevision   int                 `json:"accountRevision"`
 }
 type job struct {
-	ID        string           `json:"id"`
-	AccountID string           `json:"accountId"`
-	Action    string           `json:"action"`
-	Region    string           `json:"region"`
-	Target    string           `json:"target"`
-	Name      string           `json:"name"`
-	State     string           `json:"state"`
-	Progress  string           `json:"progress"`
-	Result    *cloud.Operation `json:"result,omitempty"`
-	Error     string           `json:"error,omitempty"`
-	Created   int64            `json:"created"`
-	Updated   int64            `json:"updated"`
-	Provider  string           `json:"provider"`
+	ScreeningID string           `json:"screeningId,omitempty"`
+	ID          string           `json:"id"`
+	AccountID   string           `json:"accountId"`
+	Action      string           `json:"action"`
+	Region      string           `json:"region"`
+	Target      string           `json:"target"`
+	Name        string           `json:"name"`
+	State       string           `json:"state"`
+	Progress    string           `json:"progress"`
+	Result      *cloud.Operation `json:"result,omitempty"`
+	Error       string           `json:"error,omitempty"`
+	Created     int64            `json:"created"`
+	Updated     int64            `json:"updated"`
+	Provider    string           `json:"provider"`
 }
 
 func New(s *store.Store, origin string) *App {
@@ -86,6 +93,7 @@ func (a *App) Handler() http.Handler {
 		reply(w, 200, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("POST /api/login", a.login)
+	mux.HandleFunc("/probe/v1/", a.probeAPI)
 	mux.Handle("/api/", a.auth(http.HandlerFunc(a.api)))
 	mux.Handle("/", web.Handler())
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -93,10 +101,10 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' https://api64.ipify.org; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
-		if strings.HasPrefix(r.URL.Path, "/api/") {
+		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/probe/") {
 			w.Header().Set("Cache-Control", "no-store")
 		}
-		if r.Method != "GET" && r.Method != "HEAD" && !a.sameOrigin(r) {
+		if r.Method != "GET" && r.Method != "HEAD" && !strings.HasPrefix(r.URL.Path, "/probe/v1/") && !a.sameOrigin(r) {
 			fail(w, 403, "请求来源无效，请重新打开面板")
 			return
 		}
@@ -228,6 +236,12 @@ func (a *App) providerContext(ctx context.Context, id string) (account, cloud.Pr
 func (a *App) api(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/")
 	switch {
+	case path == "probes" || strings.HasPrefix(path, "probes/"):
+		a.probesAPI(w, r, strings.TrimPrefix(path, "probes"))
+	case path == "ip" || path == "ip/check":
+		a.ipAPI(w, r, path)
+	case path == "screenings" || strings.HasPrefix(path, "screenings/"):
+		a.screeningsAPI(w, r, strings.TrimPrefix(path, "screenings"))
 	case path == "network":
 		a.networkAPI(w, r)
 	case path == "network/test":
@@ -277,6 +291,8 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		reply(w, 200, map[string]bool{"ok": true})
+	case path == "create-defaults" && (r.Method == "GET" || r.Method == "DELETE"):
+		a.createDefaultsAPI(w, r)
 	case path == "accounts":
 		a.accounts(w, r)
 	case strings.HasPrefix(path, "accounts/"):
@@ -349,7 +365,12 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 		}
 		r = r.WithContext(pinned)
 		b.AccountRevision = acc.Revision
-		if e := a.validate(r.Context(), b); e != nil {
+		validated := b
+		if err := a.resolveCreatePassword(a.S.DB, &validated); err != nil {
+			fail(w, 409, err.Error())
+			return
+		}
+		if e := a.validate(r.Context(), validated); e != nil {
 			cloudFail(w, e)
 			return
 		}
@@ -547,6 +568,9 @@ func (a *App) accountEdit(w http.ResponseWriter, r *http.Request, id string) {
 		}
 	}
 
+	if e == nil && (r.Method == "DELETE" || sealed != nil) {
+		_, e = tx.Exec("DELETE FROM settings WHERE key=?", createDefaultsKey(id))
+	}
 	if e == nil {
 		e = tx.Commit()
 	}
@@ -563,6 +587,29 @@ func (a *App) accountEdit(w http.ResponseWriter, r *http.Request, id string) {
 	reply(w, 200, map[string]bool{"ok": true})
 }
 func (a *App) validate(ctx context.Context, b mutation) error {
+	if b.Action != "create" && (b.Quantity != 0 || b.RememberCreate || b.ReusePasswordFrom != "") {
+		return errors.New("数量和上次创建配置仅用于创建服务器")
+	}
+	if b.Quantity < 0 || b.Quantity > maxCreateQuantity {
+		return errors.New("每批可创建 1–10 台服务器")
+	}
+	if b.Screening != nil {
+		if b.Action != "create" && b.Action != "ip-change" {
+			return errors.New("国内检测参数仅用于创建或换 IP 后检测")
+		}
+		var e error
+		if b.Action == "ip-change" {
+			if b.Screening.AutoReplace {
+				return errors.New("已有服务器不允许自动删机或重复收费换 IP")
+			}
+			e = a.validateReadOnlyScreening(*b.Screening)
+		} else {
+			e = a.validateScreening(*b.Screening)
+		}
+		if e != nil {
+			return e
+		}
+	}
 	if len(b.ID) < 16 || len(b.ID) > 64 {
 		return errors.New("请求标识无效")
 	}
@@ -596,6 +643,12 @@ func (a *App) validate(ctx context.Context, b mutation) error {
 	if b.Action != "create" && (b.Spec.UserData != "" || b.Spec.ScriptMode != "" && b.Spec.ScriptMode != "none" || b.Spec.StackScriptID != 0 || b.Spec.StackScriptSnapshot != "" || b.Spec.StackScriptName != "" || len(b.Spec.StackScriptData) > 0 || b.Spec.ScriptCompatibilityAck) {
 		return errors.New("初始化脚本仅可用于新建服务器")
 	}
+	if b.Action == "ip-change" {
+		return a.validateIPChange(ctx, b, p)
+	}
+	if b.IPChange != nil {
+		return errors.New("普通操作不得附带 IP 变更参数")
+	}
 	if cloud.LinodeAction(b.Action) {
 		if acc.Provider != "linode" {
 			return errors.New("高级管理仅支持Linode")
@@ -615,6 +668,15 @@ func (a *App) validate(ctx context.Context, b mutation) error {
 		}
 		if e = cloud.ValidateSpec(b.Spec, c); e != nil {
 			return e
+		}
+		if b.Quantity > 1 {
+			nameLimit := 63
+			if acc.Provider == "linode" {
+				nameLimit = 32
+			}
+			if len(createMember(b, b.Quantity-1).Name) > nameLimit {
+				return errors.New("批量创建的名称太长，请缩短名称以便添加编号")
+			}
 		}
 		if e = cloud.ValidateStartup(acc.Provider, b.Spec, c); e != nil {
 			return e
@@ -816,7 +878,12 @@ func (a *App) submit(w http.ResponseWriter, r *http.Request) {
 		if exists == 0 {
 			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 			defer cancel()
-			if e = a.validate(ctx, b); e != nil {
+			validated := b
+			if e = a.resolveCreatePassword(a.S.DB, &validated); e != nil {
+				fail(w, 409, e.Error())
+				return
+			}
+			if e = a.validate(ctx, validated); e != nil {
 				cloudFail(w, e)
 				return
 			}
@@ -830,11 +897,6 @@ func (a *App) submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	raw, _ := json.Marshal(b)
-	sealed, e := a.S.Seal(raw, "job:"+b.ID)
-	if e != nil {
-		fail(w, 500, "任务加密失败")
-		return
-	}
 	tx, e := a.S.DB.Begin()
 	if e != nil {
 		fail(w, 500, "任务保存失败")
@@ -845,6 +907,13 @@ func (a *App) submit(w http.ResponseWriter, r *http.Request) {
 	e = tx.QueryRow("SELECT payload FROM jobs WHERE id=?", b.ID).Scan(&old)
 	if e == nil {
 		plain, e := a.S.Unseal(old, "job:"+b.ID)
+		if e == nil && b.ReusePasswordFrom != "" && b.Spec.Password == "" {
+			var saved mutation
+			if e = json.Unmarshal(plain, &saved); e == nil {
+				saved.Spec.Password = ""
+				plain, e = json.Marshal(saved)
+			}
+		}
 		if e != nil || string(plain) != string(raw) {
 			fail(w, 409, "请求标识已用于其他配置")
 			return
@@ -875,7 +944,32 @@ func (a *App) submit(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "账号凭据已变化，请重新确认")
 		return
 	}
-	_, e = tx.Exec("INSERT INTO jobs(id,account_id,action,region,target,name,payload,state,progress,created,updated) VALUES(?,?,?,?,?,?,?,'queued','等待执行',?,?)", b.ID, b.AccountID, b.Action, b.Region, b.Target, b.Name, sealed, store.Now(), store.Now())
+	if e = a.resolveCreatePassword(tx, &b); e != nil {
+		fail(w, 409, e.Error())
+		return
+	}
+	count := max(1, b.Quantity)
+	now := store.Now()
+	for index := 0; index < count; index++ {
+		member := createMember(b, index)
+		payload, err := json.Marshal(member)
+		if err != nil {
+			e = err
+			break
+		}
+		sealed, err := a.S.Seal(payload, "job:"+member.ID)
+		if err != nil {
+			e = err
+			break
+		}
+		_, e = tx.Exec("INSERT INTO jobs(id,account_id,action,region,target,name,payload,state,progress,created,updated) VALUES(?,?,?,?,?,?,?,'queued','等待执行',?,?)", member.ID, member.AccountID, member.Action, member.Region, member.Target, member.Name, sealed, now, now)
+		if e != nil {
+			break
+		}
+	}
+	if e == nil && b.Action == "create" && b.RememberCreate {
+		e = a.rememberCreateDefaults(tx, b)
+	}
 	if e == nil {
 		e = tx.Commit()
 	}
@@ -883,14 +977,16 @@ func (a *App) submit(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "任务保存失败")
 		return
 	}
-	select {
-	case a.wake <- struct{}{}:
-	default:
+	for index := 0; index < count; index++ {
+		select {
+		case a.wake <- struct{}{}:
+		default:
+		}
 	}
 	reply(w, 202, map[string]string{"id": b.ID})
 }
 func (a *App) jobs() ([]job, error) {
-	rows, e := a.S.DB.Query("SELECT j.id,j.account_id,j.action,j.region,j.target,j.name,j.state,j.progress,j.result,j.error,j.created,j.updated,a.provider FROM jobs j JOIN accounts a ON a.id=j.account_id ORDER BY j.created DESC,j.id DESC LIMIT 200")
+	rows, e := a.S.DB.Query("SELECT j.id,j.account_id,j.action,j.region,j.target,j.name,j.state,j.progress,j.result,j.error,j.created,j.updated,a.provider,COALESCE(s.id,'') FROM jobs j JOIN accounts a ON a.id=j.account_id LEFT JOIN screenings s ON s.job_id=j.id ORDER BY j.created DESC,j.id DESC LIMIT 200")
 	if e != nil {
 		return nil, e
 	}
@@ -899,7 +995,7 @@ func (a *App) jobs() ([]job, error) {
 	for rows.Next() {
 		var j job
 		var result []byte
-		if e = rows.Scan(&j.ID, &j.AccountID, &j.Action, &j.Region, &j.Target, &j.Name, &j.State, &j.Progress, &result, &j.Error, &j.Created, &j.Updated, &j.Provider); e != nil {
+		if e = rows.Scan(&j.ID, &j.AccountID, &j.Action, &j.Region, &j.Target, &j.Name, &j.State, &j.Progress, &result, &j.Error, &j.Created, &j.Updated, &j.Provider, &j.ScreeningID); e != nil {
 			return nil, e
 		}
 		if len(result) > 0 {
@@ -913,6 +1009,17 @@ func (a *App) jobs() ([]job, error) {
 	return out, rows.Err()
 }
 func (a *App) jobAction(w http.ResponseWriter, r *http.Request, path string) {
+	idForScreening := strings.Split(path, "/")[0]
+	var screeningCount int
+	if a.S.DB.QueryRow("SELECT count(*) FROM screenings WHERE job_id=?", idForScreening).Scan(&screeningCount) != nil {
+		fail(w, 500, "任务读取失败")
+		return
+	}
+	if screeningCount > 0 {
+		fail(w, 409, "请在国内连通性任务中停止或只读核实；不能将单步结果当作整个流程成功")
+		return
+	}
+
 	parts := strings.Split(path, "/")
 	if len(parts) != 2 {
 		fail(w, 404, "任务不存在")

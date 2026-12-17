@@ -227,11 +227,40 @@ func (l *Linode) permissions(ctx context.Context) []map[string]string {
 	}
 	return out
 }
+
+type linodePromotion struct {
+	Summary              string `json:"summary,omitempty"`
+	CreditRemaining      string `json:"creditRemaining,omitempty"`
+	MonthCreditRemaining string `json:"monthCreditRemaining,omitempty"`
+	ExpiresAt            string `json:"expiresAt,omitempty"`
+}
+
+func linodePromotions(raw json.RawMessage) []linodePromotion {
+	var rows []*struct {
+		Summary              string `json:"summary"`
+		CreditRemaining      string `json:"credit_remaining"`
+		MonthCreditRemaining string `json:"this_month_credit_remaining"`
+		ExpiresAt            string `json:"expire_dt"`
+	}
+	if json.Unmarshal(raw, &rows) != nil || rows == nil {
+		return nil
+	}
+	promotions := make([]linodePromotion, 0, len(rows))
+	for _, row := range rows {
+		if row == nil {
+			return nil
+		}
+		promotions = append(promotions, linodePromotion(*row))
+	}
+	return promotions
+}
+
 func (l *Linode) billing(ctx context.Context, view, id string, page int) (any, error) {
 	if view == "billing" {
 		var account struct {
-			Balance    *float64 `json:"balance"`
-			Uninvoiced *float64 `json:"balance_uninvoiced"`
+			Balance    *float64        `json:"balance"`
+			Uninvoiced *float64        `json:"balance_uninvoiced"`
+			Promotions json.RawMessage `json:"active_promotions"`
 		}
 		if e := l.call(ctx, "GET", "/account", nil, &account); e != nil {
 			return nil, e
@@ -246,7 +275,7 @@ func (l *Linode) billing(ctx context.Context, view, id string, page int) (any, e
 				meaning = "无余额"
 			}
 		}
-		return map[string]any{"balanceMeaning": meaning, "balance": account.Balance, "uninvoiced": account.Uninvoiced, "currency": "USD", "queriedAt": time.Now().Unix(), "source": "Linode Account API", "estimateNote": "未出账费用为估算，不含流量费用，最终以账单为准"}, nil
+		return map[string]any{"balanceMeaning": meaning, "balance": account.Balance, "uninvoiced": account.Uninvoiced, "promotions": linodePromotions(account.Promotions), "currency": "USD", "queriedAt": time.Now().Unix(), "source": "Linode Account API", "estimateNote": "未出账费用为估算，不含流量费用，最终以账单为准"}, nil
 	}
 	type invoice struct {
 		ID            int      `json:"id"`

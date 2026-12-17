@@ -31,6 +31,7 @@ let jobResponses = [],
   instanceOverrides = {};
 let billingDenied = false,
   unknownBilling = false,
+  emptyPromotions = false,
   emptyStats = false,
   zeroStats = false;
 let failView = "",
@@ -309,6 +310,7 @@ await page.route("**/*", async (route) => {
     }
     let body;
     if (path === "session") body = { csrf: "fixture-csrf" };
+    else if (path === "create-defaults") body = null;
     else if (path === "accounts")
       body = [
         {
@@ -493,6 +495,19 @@ await page.route("**/*", async (route) => {
         body = {
           balance: unknownBilling ? null : -25,
           uninvoiced: unknownBilling ? null : 12.5,
+          promotions: unknownBilling
+            ? undefined
+            : emptyPromotions
+              ? []
+              : [
+                  {
+                    summary: "试用赠金 <img src=x>",
+                    creditRemaining: "73.50",
+                    monthCreditRemaining: "0.00",
+                    expiresAt: "2027-01-31T23:59:59",
+                  },
+                  { summary: "附加赠金", creditRemaining: "9.25" },
+                ],
           currency: "USD",
           source: "Linode Account API",
           queriedAt: 1780000000,
@@ -873,9 +888,24 @@ try {
   await accountView("billing");
   await dialog.getByText("账户抵扣额度 25 USD", { exact: false }).waitFor();
   assert.match(await dialog.innerText(), /估算，不含流量/);
-  assert.match(await dialog.innerText(), /付款状态未提供/);
+  await dialog.getByText("已生成；付款状态未提供").first().waitFor();
+  const promotions = dialog.getByRole("region", { name: "活动赠金" });
+  const firstPromotion = promotions.locator("dl").first();
+  assert.equal(await promotions.locator("dl").count(), 2);
+  assert.match(await firstPromotion.innerText(), /总剩余\s+73\.50 USD/);
+  assert.match(await firstPromotion.innerText(), /本月可抵扣\s+0\.00 USD/);
+  assert.match(await firstPromotion.innerText(), /2027-01-31 23:59:59/);
+  assert.match(await firstPromotion.innerText(), /试用赠金 <img src=x>/);
+  assert.equal(await promotions.locator("img").count(), 0);
+  assert.match(
+    await promotions.locator("dl").last().innerText(),
+    /本月可抵扣\s+官方未提供/,
+  );
   await screenshot("billing");
   await screenshot("billing", true);
+  assert.ok(
+    await promotions.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  );
   await dialog.locator('[data-invoice="9"]').click();
   await dialog.getByText("fixture-item-9", { exact: false }).waitFor();
   assert.match(await dialog.innerText(), /2.5 USD/);
@@ -897,7 +927,21 @@ try {
   await dialog.getByText("余额未提供", { exact: false }).waitFor();
   assert.match(await dialog.innerText(), /未出账估算 官方未提供/);
   assert.doesNotMatch(await dialog.innerText(), /未出账估算 0/);
+  await promotions.getByText("Linode 未提供赠金信息").waitFor();
   unknownBilling = false;
+  await close();
+  emptyPromotions = true;
+  await accountView("billing");
+  await promotions.getByText("暂无有效赠金").waitFor();
+  emptyPromotions = false;
+  await close();
+  failView = "invoices";
+  await accountView("billing");
+  await dialog.getByText("账单列表读取失败。", { exact: false }).waitFor();
+  await promotions.getByText("73.50 USD", { exact: true }).waitFor();
+  failView = "";
+  await dialog.locator("[data-retry-invoices]").click();
+  await dialog.locator('[data-invoice="9"]').waitFor();
   await close();
 
   // Account firewall CRUD stays scoped; shared mutations show every binding.

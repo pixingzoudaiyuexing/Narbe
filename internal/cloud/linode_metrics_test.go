@@ -277,6 +277,38 @@ func TestLinodeBillingBalanceSignsAndPrivateFields(t *testing.T) {
 	}
 }
 
+func TestLinodeBillingPromotions(t *testing.T) {
+	for _, tc := range []struct {
+		name, field, want string
+	}{
+		{"multiple grants", `,"active_promotions":[{"summary":"Trial credit","credit_remaining":"73.50","this_month_credit_remaining":"0.00","expire_dt":"2027-01-31T23:59:59","image_url":"https://example.invalid/fixture","description":"ignored-details"},{"credit_remaining":"9.25","this_month_credit_remaining":null}]`, `[{"summary":"Trial credit","creditRemaining":"73.50","monthCreditRemaining":"0.00","expiresAt":"2027-01-31T23:59:59"},{"creditRemaining":"9.25"}]`},
+		{"confirmed empty", `,"active_promotions":[]`, `[]`},
+		{"missing", ``, `null`},
+		{"null", `,"active_promotions":null`, `null`},
+		{"wrong shape", `,"active_promotions":{"credit_remaining":"20.00"}`, `null`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := linodeMetricsFixture(t, func(r *http.Request) (*http.Response, error) {
+				if r.Method != http.MethodGet || r.URL.Path != "/v4/account" {
+					t.Fatalf("unexpected promotions request: %s %s", r.Method, r.URL.Path)
+				}
+				return response(200, `{"balance":-25.5,"balance_uninvoiced":7.25`+tc.field+`}`), nil
+			})
+			v, err := l.billing(context.Background(), "billing", "", 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fields := metricsJSON(t, v)
+			if got := string(fields["promotions"]); got != tc.want {
+				t.Fatalf("promotions = %s, want %s", got, tc.want)
+			}
+			if string(fields["balance"]) != "-25.5" || string(fields["uninvoiced"]) != "7.25" {
+				t.Fatal("promotion data changed the account balance or estimated charges")
+			}
+		})
+	}
+}
+
 func TestLinodeInvoicesBoundedPaginationAndUnknownPaymentState(t *testing.T) {
 	calls := 0
 	l := linodeMetricsFixture(t, func(r *http.Request) (*http.Response, error) {
