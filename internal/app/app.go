@@ -45,20 +45,23 @@ type account struct {
 	Revision int    `json:"revision"`
 }
 type mutation struct {
-	IPChange        *cloud.IPChange     `json:"ipChange,omitempty"`
-	Screening       *screeningConfig    `json:"screening,omitempty"`
-	NetworkRevision int                 `json:"networkRevision,omitempty"`
-	Advanced        *cloud.LinodeChange `json:"advanced,omitempty"`
-	ID              string              `json:"id"`
-	AccountID       string              `json:"accountId"`
-	Action          string              `json:"action"`
-	Region          string              `json:"region"`
-	Target          string              `json:"target"`
-	Name            string              `json:"name"`
-	Spec            cloud.Spec          `json:"spec"`
-	Confirmation    string              `json:"confirmation"`
-	ConfirmName     string              `json:"confirmName"`
-	AccountRevision int                 `json:"accountRevision"`
+	Quantity          int                 `json:"quantity,omitempty"`
+	RememberCreate    bool                `json:"rememberCreate,omitempty"`
+	ReusePasswordFrom string              `json:"reusePasswordFrom,omitempty"`
+	IPChange          *cloud.IPChange     `json:"ipChange,omitempty"`
+	Screening         *screeningConfig    `json:"screening,omitempty"`
+	NetworkRevision   int                 `json:"networkRevision,omitempty"`
+	Advanced          *cloud.LinodeChange `json:"advanced,omitempty"`
+	ID                string              `json:"id"`
+	AccountID         string              `json:"accountId"`
+	Action            string              `json:"action"`
+	Region            string              `json:"region"`
+	Target            string              `json:"target"`
+	Name              string              `json:"name"`
+	Spec              cloud.Spec          `json:"spec"`
+	Confirmation      string              `json:"confirmation"`
+	ConfirmName       string              `json:"confirmName"`
+	AccountRevision   int                 `json:"accountRevision"`
 }
 type job struct {
 	ScreeningID string           `json:"screeningId,omitempty"`
@@ -288,6 +291,8 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		reply(w, 200, map[string]bool{"ok": true})
+	case path == "create-defaults" && (r.Method == "GET" || r.Method == "DELETE"):
+		a.createDefaultsAPI(w, r)
 	case path == "accounts":
 		a.accounts(w, r)
 	case strings.HasPrefix(path, "accounts/"):
@@ -360,7 +365,12 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 		}
 		r = r.WithContext(pinned)
 		b.AccountRevision = acc.Revision
-		if e := a.validate(r.Context(), b); e != nil {
+		validated := b
+		if err := a.resolveCreatePassword(a.S.DB, &validated); err != nil {
+			fail(w, 409, err.Error())
+			return
+		}
+		if e := a.validate(r.Context(), validated); e != nil {
 			cloudFail(w, e)
 			return
 		}
@@ -558,6 +568,9 @@ func (a *App) accountEdit(w http.ResponseWriter, r *http.Request, id string) {
 		}
 	}
 
+	if e == nil && (r.Method == "DELETE" || sealed != nil) {
+		_, e = tx.Exec("DELETE FROM settings WHERE key=?", createDefaultsKey(id))
+	}
 	if e == nil {
 		e = tx.Commit()
 	}
@@ -574,6 +587,12 @@ func (a *App) accountEdit(w http.ResponseWriter, r *http.Request, id string) {
 	reply(w, 200, map[string]bool{"ok": true})
 }
 func (a *App) validate(ctx context.Context, b mutation) error {
+	if b.Action != "create" && (b.Quantity != 0 || b.RememberCreate || b.ReusePasswordFrom != "") {
+		return errors.New("数量和上次创建配置仅用于创建服务器")
+	}
+	if b.Quantity < 0 || b.Quantity > maxCreateQuantity {
+		return errors.New("每批可创建 1–10 台服务器")
+	}
 	if b.Screening != nil {
 		if b.Action != "create" && b.Action != "ip-change" {
 			return errors.New("国内检测参数仅用于创建或换 IP 后检测")
@@ -649,6 +668,15 @@ func (a *App) validate(ctx context.Context, b mutation) error {
 		}
 		if e = cloud.ValidateSpec(b.Spec, c); e != nil {
 			return e
+		}
+		if b.Quantity > 1 {
+			nameLimit := 63
+			if acc.Provider == "linode" {
+				nameLimit = 32
+			}
+			if len(createMember(b, b.Quantity-1).Name) > nameLimit {
+				return errors.New("批量创建的名称太长，请缩短名称以便添加编号")
+			}
 		}
 		if e = cloud.ValidateStartup(acc.Provider, b.Spec, c); e != nil {
 			return e
@@ -850,7 +878,12 @@ func (a *App) submit(w http.ResponseWriter, r *http.Request) {
 		if exists == 0 {
 			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 			defer cancel()
-			if e = a.validate(ctx, b); e != nil {
+			validated := b
+			if e = a.resolveCreatePassword(a.S.DB, &validated); e != nil {
+				fail(w, 409, e.Error())
+				return
+			}
+			if e = a.validate(ctx, validated); e != nil {
 				cloudFail(w, e)
 				return
 			}
@@ -864,11 +897,6 @@ func (a *App) submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	raw, _ := json.Marshal(b)
-	sealed, e := a.S.Seal(raw, "job:"+b.ID)
-	if e != nil {
-		fail(w, 500, "任务加密失败")
-		return
-	}
 	tx, e := a.S.DB.Begin()
 	if e != nil {
 		fail(w, 500, "任务保存失败")
@@ -879,6 +907,13 @@ func (a *App) submit(w http.ResponseWriter, r *http.Request) {
 	e = tx.QueryRow("SELECT payload FROM jobs WHERE id=?", b.ID).Scan(&old)
 	if e == nil {
 		plain, e := a.S.Unseal(old, "job:"+b.ID)
+		if e == nil && b.ReusePasswordFrom != "" && b.Spec.Password == "" {
+			var saved mutation
+			if e = json.Unmarshal(plain, &saved); e == nil {
+				saved.Spec.Password = ""
+				plain, e = json.Marshal(saved)
+			}
+		}
 		if e != nil || string(plain) != string(raw) {
 			fail(w, 409, "请求标识已用于其他配置")
 			return
@@ -909,7 +944,32 @@ func (a *App) submit(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "账号凭据已变化，请重新确认")
 		return
 	}
-	_, e = tx.Exec("INSERT INTO jobs(id,account_id,action,region,target,name,payload,state,progress,created,updated) VALUES(?,?,?,?,?,?,?,'queued','等待执行',?,?)", b.ID, b.AccountID, b.Action, b.Region, b.Target, b.Name, sealed, store.Now(), store.Now())
+	if e = a.resolveCreatePassword(tx, &b); e != nil {
+		fail(w, 409, e.Error())
+		return
+	}
+	count := max(1, b.Quantity)
+	now := store.Now()
+	for index := 0; index < count; index++ {
+		member := createMember(b, index)
+		payload, err := json.Marshal(member)
+		if err != nil {
+			e = err
+			break
+		}
+		sealed, err := a.S.Seal(payload, "job:"+member.ID)
+		if err != nil {
+			e = err
+			break
+		}
+		_, e = tx.Exec("INSERT INTO jobs(id,account_id,action,region,target,name,payload,state,progress,created,updated) VALUES(?,?,?,?,?,?,?,'queued','等待执行',?,?)", member.ID, member.AccountID, member.Action, member.Region, member.Target, member.Name, sealed, now, now)
+		if e != nil {
+			break
+		}
+	}
+	if e == nil && b.Action == "create" && b.RememberCreate {
+		e = a.rememberCreateDefaults(tx, b)
+	}
 	if e == nil {
 		e = tx.Commit()
 	}
@@ -917,9 +977,11 @@ func (a *App) submit(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "任务保存失败")
 		return
 	}
-	select {
-	case a.wake <- struct{}{}:
-	default:
+	for index := 0; index < count; index++ {
+		select {
+		case a.wake <- struct{}{}:
+		default:
+		}
 	}
 	reply(w, 202, map[string]string{"id": b.ID})
 }

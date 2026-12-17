@@ -310,6 +310,7 @@ await page.route("**/*", async (route) => {
     }
     let body;
     if (path === "session") body = { csrf: "fixture-csrf" };
+    else if (path === "create-defaults") body = null;
     else if (path === "accounts")
       body = [
         {

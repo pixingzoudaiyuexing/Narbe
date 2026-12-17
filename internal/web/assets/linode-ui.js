@@ -230,7 +230,7 @@ async function read(acc, view, parameters = {}) {
   if (view === "firewall") return firewallRecord(reply.data);
   return reply.data;
 }
-export async function loadFirewallOptions(form, aid) {
+export async function loadFirewallOptions(form, aid, saved) {
   const picker = form.querySelector(".firewall-picker");
   if (!picker) return;
   picker.dataset.invalid = "true";
@@ -241,6 +241,16 @@ export async function loadFirewallOptions(form, aid) {
     picker.querySelector("[data-custom]").hidden = mode !== "custom";
   };
   form.elements.firewallMode.onchange = show;
+  if (saved) {
+    form.elements.firewallMode.value = saved.mode;
+    if (saved.mode === "custom" && saved.rules) {
+      form.elements.inPolicy.value = saved.rules.inbound_policy;
+      form.elements.outPolicy.value = saved.rules.outbound_policy;
+      for (const direction of ["inbound", "outbound"])
+        for (const rule of saved.rules[direction] || [])
+          addRule(form, { ...rule, direction });
+    }
+  }
   show();
   form.querySelector("[data-add-rule]").onclick = () => addRule(form);
   try {
@@ -258,6 +268,15 @@ export async function loadFirewallOptions(form, aid) {
     for (const option of form.elements.firewallID.options) {
       const f = v.items.find((f) => String(f.id) === option.value);
       if (f) option.dataset.snapshot = f.snapshot;
+    }
+    if (
+      saved?.mode === "existing" &&
+      form.elements.firewallMode.value === "existing"
+    ) {
+      form.elements.firewallID.value = String(saved.id);
+      if (!form.elements.firewallID.value)
+        picker.querySelector("[data-firewall-error]").textContent =
+          "上次使用的防火墙已不可用，请重新选择。";
     }
   } catch (e) {
     if (form.isConnected) {

@@ -869,16 +869,73 @@ async function createDialog(preset = {}) {
   if (!intentId || !account()) return;
   const aid = state.accountId,
     provider = account().provider;
+  const selectedAccount = account();
+  const defaultsPath =
+    "create-defaults?" + new URLSearchParams({ accountId: aid });
+  const automaticName = "narbe-" + intentId.replaceAll("-", "").slice(0, 16);
   let catalog = state.catalog,
     seq = 0,
     catalogController,
     loadingCatalog = false;
   openDialog(
     "创建服务器",
-    `<form id="create-form"><div class="error-box" role="alert"></div><p class="sub">${esc(providers[provider])} · ${esc(account().name)}</p><div class="section-title"><span class="step">1</span>地区与配置</div><label class="field">服务器名称<input name="name" pattern="[A-Za-z0-9-]{1,63}" maxlength="63" value="${esc(preset.name || "")}" required placeholder="例如：dev-server-01"></label><label class="field">搜索地区<input name="regionSearch" type="search" placeholder="输入中文位置或原始地区代码"></label><div class="grid2"><label class="field">地区<select name="region" required>${groupedRegions(catalog?.regions, preset.region || state.region, "正在加载地区…")}</select></label><label class="field">规格<select name="plan" required disabled><option value="">先选择地区</option></select></label></div><div id="plan-info" class="notice">先选择地区，查询该地区可用的CPU、内存、磁盘和价格。</div><button type="button" class="quiet" id="retry-catalog" disabled>重新查询（将重置配置选择）</button><label class="field">搜索系统镜像<input name="imageSearch" placeholder="Ubuntu、Debian、Windows Server…" type="search"></label><label class="field">系统镜像<select name="image" required disabled><option value="">先选择地区和规格</option></select><p class="help">优先展示上游维护中的版本。维护期来源于官方发行数据；无法核实时标记未确认。</p><p id="image-compatibility" class="help"></p></label><label class="check"><input name="showOlder" type="checkbox">显示维护结束或尚未发布的镜像</label><div id="network-fields"></div><div class="section-title"><span class="step">2</span>登录与启动</div><div id="access-fields"></div>${startupFields()}${provider === "linode" ? firewallFields() : ""}<details><summary>更多启动选项</summary>${["aws", "digitalocean"].includes(provider) ? '<label class="check"><input name="ipv6" type="checkbox">分配 IPv6（需要地区及网络支持）</label>' : ""}${["linode", "digitalocean"].includes(provider) ? '<label class="check"><input name="backups" type="checkbox">启用云厂商自动备份（可能额外收费）</label>' : ""}${provider === "azure" ? '<label class="field">系统盘容量 GB（留空使用镜像默认值）<input name="disk" type="number" min="1" max="4095"></label>' : ""}</details>${screeningFields()}<div class="section-title"><span class="step">3</span>核对配置</div><dl id="create-summary" class="summary" aria-live="polite"></dl><div class="notice">创建会产生云服务费用。提交后可在操作任务中查看进度。${provider === "azure" ? "将自动创建公网 IP 和网卡，资源名称附加任务后缀。所选子网需配置合适的安全规则。" : ""}</div><div class="dialog-actions"><button type="button" data-close>取消</button><button class="primary" type="submit" disabled>创建服务器</button></div></form>`,
+    `<form id="create-form"><div class="error-box" role="alert"></div><p class="sub">${esc(providers[provider])} · ${esc(account().name)}</p><div class="section-title"><span class="step">1</span>地区与配置</div><label class="field">服务器名称<input name="name" pattern="[A-Za-z0-9-]{1,63}" maxlength="63" value="${esc(preset.name || automaticName)}" required></label><label class="field">创建数量<input name="quantity" type="number" min="1" max="10" step="1" value="1" required></label><p class="help" data-create-defaults role="status"></p><button type="button" class="quiet" data-forget-create-defaults hidden>清除上次配置</button><label class="field">搜索地区<input name="regionSearch" type="search" placeholder="输入中文位置或原始地区代码"></label><div class="grid2"><label class="field">地区<select name="region" required>${groupedRegions(catalog?.regions, preset.region || state.region, "正在加载地区…")}</select></label><label class="field">规格<select name="plan" required disabled><option value="">先选择地区</option></select></label></div><div id="plan-info" class="notice">先选择地区，查询该地区可用的CPU、内存、磁盘和价格。</div><button type="button" class="quiet" id="retry-catalog" disabled>重新查询（将重置配置选择）</button><label class="field">搜索系统镜像<input name="imageSearch" placeholder="Ubuntu、Debian、Windows Server…" type="search"></label><label class="field">系统镜像<select name="image" required disabled><option value="">先选择地区和规格</option></select><p class="help">优先展示上游维护中的版本。维护期来源于官方发行数据；无法核实时标记未确认。</p><p id="image-compatibility" class="help"></p></label><label class="check"><input name="showOlder" type="checkbox">显示维护结束或尚未发布的镜像</label><div id="network-fields"></div><div class="section-title"><span class="step">2</span>登录与启动</div><div id="access-fields"></div>${startupFields()}${provider === "linode" ? firewallFields() : ""}<details><summary>更多启动选项</summary>${["aws", "digitalocean"].includes(provider) ? '<label class="check"><input name="ipv6" type="checkbox">分配 IPv6（需要地区及网络支持）</label>' : ""}${["linode", "digitalocean"].includes(provider) ? '<label class="check"><input name="backups" type="checkbox">启用云厂商自动备份（可能额外收费）</label>' : ""}${provider === "azure" ? '<label class="field">系统盘容量 GB（留空使用镜像默认值）<input name="disk" type="number" min="1" max="4095"></label>' : ""}</details>${screeningFields()}<div class="section-title"><span class="step">3</span>核对配置</div><dl id="create-summary" class="summary" aria-live="polite"></dl><div class="notice">创建会产生云服务费用。提交后可在操作任务中查看进度。${provider === "azure" ? "将自动创建公网 IP 和网卡，资源名称附加任务后缀。所选子网需配置合适的安全规则。" : ""}</div><label class="check"><input type="checkbox" name="rememberCreate" checked>记住本次配置，下次自动填入（密码加密保存）</label><div class="dialog-actions"><button type="button" data-close>取消</button><button class="primary" type="submit" disabled>创建服务器</button></div></form>`,
   );
   const f = dialog.querySelector("form");
-  const selectedAccount = account();
+  const defaultStatus = f.querySelector("[data-create-defaults]");
+  const forgetDefaults = f.querySelector("[data-forget-create-defaults]");
+  let saved = null;
+  let restore = null;
+  f.region.disabled = true;
+  f.regionSearch.disabled = true;
+  try {
+    if (!preset.region && !preset.name) {
+      saved = await api(defaultsPath);
+      restore = saved?.spec || null;
+    }
+  } catch (e) {
+    defaultStatus.textContent = "上次配置读取失败，请手动选择或重新打开。";
+  } finally {
+    f.region.disabled = false;
+    f.regionSearch.disabled = false;
+  }
+  if (
+    !f.isConnected ||
+    !dialog.open ||
+    account()?.id !== aid ||
+    account()?.revision !== selectedAccount.revision
+  )
+    return;
+  let savedPasswordRef = saved?.passwordRef || "";
+  let submitting = false;
+  const reusePassword = () =>
+    savedPasswordRef &&
+    f.elements.useSavedPassword?.checked &&
+    !f.elements.password?.value;
+  if (saved) {
+    defaultStatus.textContent = "已读取上次配置。请核对本次数量和费用。";
+    forgetDefaults.hidden = false;
+  }
+  forgetDefaults.onclick = async () => {
+    forgetDefaults.disabled = true;
+    try {
+      await api(defaultsPath, { method: "DELETE" });
+      savedPasswordRef = "";
+      if (f.elements.useSavedPassword) {
+        f.elements.useSavedPassword.checked = false;
+        f.elements.useSavedPassword.closest("label").hidden = true;
+      }
+      forgetDefaults.hidden = true;
+      f.elements.rememberCreate.checked = false;
+      defaultStatus.textContent = "已清除保存的配置。可继续编辑当前表单。";
+      summary();
+    } catch (e) {
+      defaultStatus.textContent = e.message;
+    } finally {
+      forgetDefaults.disabled = false;
+    }
+  };
+  if (restore) f.region.value = restore.region;
   const screening = bindScreening(f, { api });
   const startup = bindStartup({
     form: f,
@@ -890,7 +947,7 @@ async function createDialog(preset = {}) {
     options,
     changed: summary,
   });
-  if (provider === "linode") loadFirewallOptions(f, aid);
+  if (provider === "linode") loadFirewallOptions(f, aid, restore?.firewall);
   dialog.addEventListener(
     "close",
     () => {
@@ -902,8 +959,18 @@ async function createDialog(preset = {}) {
   function summary() {
     startup.update(catalog);
     const readyPlan = catalog?.plans?.find((p) => p.id === f.plan.value);
-    f.querySelector("button[type=submit]").disabled =
-      loadingCatalog || !readyPlan || !f.image.value || !startup.valid();
+    const count = f.elements.quantity.valueAsNumber;
+    const validCount = Number.isInteger(count) && count >= 1 && count <= 10;
+    const button = f.querySelector("button[type=submit]");
+    button.disabled =
+      submitting ||
+      loadingCatalog ||
+      !readyPlan ||
+      !f.image.value ||
+      !startup.valid() ||
+      !validCount;
+    button.textContent =
+      validCount && count > 1 ? `创建 ${count} 台服务器` : "创建服务器";
     f.querySelector("#retry-catalog").disabled =
       !f.region.value || loadingCatalog;
     const p = catalog?.plans?.find((p) => p.id === f.plan.value);
@@ -927,12 +994,18 @@ async function createDialog(preset = {}) {
           ? regionLabel(catalog?.regions, f.region.value)
           : "尚未选择",
       ],
-      ["服务器名称", f.elements.name.value || "尚未填写"],
+      ["创建数量", validCount ? `${count} 台` : "请输入 1–10 台"],
+      [
+        "服务器名称",
+        count > 1
+          ? `${f.elements.name.value}（其余追加 -02 至 -${String(count).padStart(2, "0")}）`
+          : f.elements.name.value,
+      ],
       ["初始化脚本", startup.summary()],
       [
         "国内 IP 检测",
         f.elements.screeningEnabled.checked
-          ? `${f.elements.screeningProtocol.value.toUpperCase()} :${f.elements.screeningPort.value} · ${f.elements.screeningReplace.checked ? `自动换 IP，最多 ${f.elements.screeningAttempts.value} 次，估算预算 $${f.elements.screeningBudget.value}` : "仅检测，不自动更换"}`
+          ? `${f.elements.screeningProtocol.value.toUpperCase()} :${f.elements.screeningPort.value} · ${f.elements.screeningReplace.checked ? `自动换 IP，最多 ${f.elements.screeningAttempts.value} 次，估算预算 $${f.elements.screeningBudget.value}/台${validCount && count > 1 ? `，本批合计 $${(Number(f.elements.screeningBudget.value) * count).toFixed(2)}` : ""}` : "仅检测，不自动更换"}`
           : "未启用",
       ],
       ...(provider === "linode"
@@ -976,24 +1049,37 @@ async function createDialog(preset = {}) {
         "登录方式",
         f.elements.key?.value || f.elements.sshPublicKey?.value
           ? "SSH 密钥（不展示密钥内容）"
-          : f.elements.password?.value
-            ? "密码登录（不展示密码）"
+          : f.elements.password?.value || reusePassword()
+            ? reusePassword()
+              ? "使用已保存的密码"
+              : "密码登录（不展示密码）"
             : "尚未配置",
       ],
-      ["广告价格", priceLabel(p?.pricing)],
+      ["单台广告价格", priceLabel(p?.pricing)],
     ];
     f.querySelector("#create-summary").innerHTML = fields
       .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`)
       .join("");
   }
-  function access() {
+  function access(initial) {
     f.querySelector("#access-fields").innerHTML =
       `${["aws", "digitalocean", "linode"].includes(provider) ? `<label class="field">${provider === "aws" ? "SSH 密钥对" : "账号 SSH 密钥"}${provider === "linode" ? "（可选）" : ""}<select name="key" ${provider === "linode" ? "" : "required"}>${options(catalog?.keys, "", "选择已有密钥")}</select></label>` : ""}${["azure", "linode"].includes(provider) ? `${provider === "azure" ? '<label class="field">管理来源 IPv4 CIDR<input name="managementCidr" placeholder="你的公网 IP/32" required><p class="help">只允许这个可信地址范围访问 SSH 或 RDP。请在公网 IP 变化后到 Azure 控制台更新规则。</p></label><label class="field">管理员用户名<input name="username" value="narbe" pattern="[a-z0-9_-]{1,20}" required></label>' : ""}<label class="field">SSH 公钥${provider === "azure" ? "（Linux 必填）" : "（可选）"}<textarea name="sshPublicKey" placeholder="ssh-ed25519 AAAA…" maxlength="16384"></textarea></label><label class="field">${provider === "linode" ? "root 密码（使用 SSH 密钥可留空）" : "管理员密码（Windows 必填）"}${cloudPasswordInput('minlength="12" maxlength="128"')}<p class="help">避免重复字符、连续数字和常见口令，建议使用密码管理器生成独立密码。云端还会检查密码强度。</p></label>` : ""}${provider === "aws" ? '<p class="help">Windows 请使用 RSA 密钥对，初始密码在 AWS 控制台解密查看。这里不会接收你的私钥。</p>' : ""}`;
+    if (!initial) return;
+    for (const key of ["key", "sshPublicKey", "username", "managementCidr"]) {
+      if (f.elements[key] && initial[key]) f.elements[key].value = initial[key];
+    }
+    if (savedPasswordRef && f.elements.password) {
+      const label = document.createElement("label");
+      label.className = "check";
+      label.innerHTML =
+        '<input name="useSavedPassword" type="checkbox" checked>沿用已保存的密码，输入新密码可替换';
+      f.elements.password.closest("label").after(label);
+    }
   }
-  function images() {
+  function images(savedImage) {
     const plan = catalog?.plans?.find((p) => p.id === f.plan.value),
       q = f.imageSearch.value.toLowerCase(),
-      previous = f.image.value;
+      previous = typeof savedImage === "string" ? savedImage : f.image.value;
     const ims = (catalog?.images || [])
       .filter(
         (i) =>
@@ -1042,7 +1128,7 @@ async function createDialog(preset = {}) {
         : "已按架构、磁盘容量和维护状态筛选，选择时仍会向云厂商重新校验。";
     summary();
   }
-  async function load() {
+  async function load(initial) {
     const current = ++seq;
     loadingCatalog = true;
     catalogController?.abort();
@@ -1093,8 +1179,29 @@ async function createDialog(preset = {}) {
       )
         ? `<label class="field">${provider === "aws" ? "子网" : "已有子网"}<select name="network" required>${options(catalog.networks)}</select></label>${provider === "aws" ? `<label class="field">安全组<select name="group" required>${options(catalog.groups)}</select><p class="help">需要与子网属于同一 VPC；请只向可信地址开放管理端口。</p></label>` : '<p class="help">使用当前资源组内已有 VNet 子网。不会修改或删除已有网络。</p>'}`
         : "";
-      access();
-      images();
+      access(initial);
+      if (initial) {
+        f.plan.value = initial.plan;
+        for (const key of ["network", "group", "disk"])
+          if (f.elements[key]) f.elements[key].value = initial[key] || "";
+        for (const key of ["ipv6", "backups"])
+          if (f.elements[key]) f.elements[key].checked = !!initial[key];
+        const image = catalog.images.find((i) => i.id === initial.image);
+        f.showOlder.checked = ["ended", "unreleased"].includes(
+          image?.maintenance,
+        );
+      }
+      images(initial?.image);
+      if (
+        initial &&
+        (!f.plan.value ||
+          !f.image.value ||
+          ["key", "network", "group"].some(
+            (key) => initial[key] && f.elements[key] && !f.elements[key].value,
+          ))
+      )
+        defaultStatus.textContent =
+          "上次使用的规格、镜像或访问配置有变化，请重新选择缺失项目。";
     } catch (e) {
       if (current === seq && f.isConnected)
         f.querySelector(".error-box").textContent = e.message;
@@ -1106,7 +1213,8 @@ async function createDialog(preset = {}) {
     }
   }
   f.querySelector("#retry-catalog").onclick = () => {
-    if (f.region.value) load();
+    if (f.region.value)
+      load(restore?.region === f.region.value ? restore : undefined);
   };
   access();
   f.region.onchange = () => {
@@ -1139,6 +1247,8 @@ async function createDialog(preset = {}) {
   summary();
   f.onsubmit = (e) => {
     e.preventDefault();
+    if (submitting) return;
+    submitting = true;
     formAction(f, async () => {
       const data = Object.fromEntries(new FormData(f));
       const im = catalog.images.find((i) => i.id === data.image);
@@ -1167,6 +1277,11 @@ async function createDialog(preset = {}) {
         id: intentId,
         accountId: aid,
         action: "create",
+        ...(Number(data.quantity) > 1
+          ? { quantity: Number(data.quantity) }
+          : {}),
+        rememberCreate: !!data.rememberCreate,
+        ...(reusePassword() ? { reusePasswordFrom: savedPasswordRef } : {}),
         region: spec.region,
         target: "",
         name: spec.name,
@@ -1178,6 +1293,9 @@ async function createDialog(preset = {}) {
       await submit(body);
       f.reset();
       dialog.close();
+    }).finally(() => {
+      submitting = false;
+      if (f.isConnected && dialog.open) summary();
     });
   };
   if (!Array.isArray(catalog?.regions) || !catalog.regions.length) {
@@ -1186,13 +1304,16 @@ async function createDialog(preset = {}) {
       if (!dialog.open || !f.isConnected || state.accountId !== aid) return;
       f.region.innerHTML = groupedRegions(
         catalog.regions,
-        preset.region || state.region,
+        preset.region || restore?.region || state.region,
       );
     } catch (e) {
       f.querySelector(".error-box").textContent = e.message;
     }
   }
-  if (f.region.value) await load();
+  if (f.region.value)
+    await load(restore?.region === f.region.value ? restore : undefined);
+  else if (restore)
+    defaultStatus.textContent = "上次使用的地区已不可用，请重新选择。";
 }
 async function submit(body) {
   const c = await api("confirm", { method: "POST", body });
@@ -1203,7 +1324,11 @@ async function submit(body) {
   state.tab = "jobs";
   await updateJobs();
   shell();
-  toast("操作已提交，请查看任务进度");
+  toast(
+    body.quantity > 1
+      ? `已提交 ${body.quantity} 台创建任务`
+      : "操作已提交，请查看任务进度",
+  );
 }
 function actionDialog(i, action) {
   const intentId = intentID();
