@@ -2,25 +2,25 @@
 
 轻量、中文优先的单用户多云服务器工作台。Go + SQLite + 内嵌 Web，单个非 root Docker 容器，无 MySQL、Redis 或前端运行时。
 
-[v0.1.0-beta.7 测试版](https://github.com/pixingzoudaiyuexing/Narbe/releases/tag/v0.1.0-beta.7) 在 Linode 账单页增加活动赠金余额，并升级 Go 运行时到 1.26.12。国内 IP 筛选、四云换 IP 和 Docker Probe 的用法见[功能说明](docs/CN_CONNECTIVITY.md)和[四云能力矩阵](docs/CN_PROVIDER_SOURCES.md)。
+[v0.1.0-beta.8 测试版](https://github.com/pixingzoudaiyuexing/Narbe/releases/tag/v0.1.0-beta.8) 支持批量创建服务器、随机名称和按云账号记住上次创建配置。国内 IP 筛选、四云换 IP 和 Docker Probe 的用法见[功能说明](docs/CN_CONNECTIVITY.md)和[四云能力矩阵](docs/CN_PROVIDER_SOURCES.md)。
 
 ## Docker 测试版安装与升级
 
-**公开发行后，使用 Release 附件和 GHCR 镜像直接安装，不再要求登录 Actions 下载候选归档，也不在服务器编译 Go。** 管理端镜像为 `ghcr.io/pixingzoudaiyuexing/narbe:v0.1.0-beta.7`；可选 Probe 镜像为同一公开 Package 的 `v0.1.0-beta.7-probe`。安装包固定两者 Digest，不使用 latest。
+**公开发行后，使用 Release 附件和 GHCR 镜像直接安装，不再要求登录 Actions 下载候选归档，也不在服务器编译 Go。** 管理端镜像为 `ghcr.io/pixingzoudaiyuexing/narbe:v0.1.0-beta.8`；可选 Probe 镜像为同一公开 Package 的 `v0.1.0-beta.8-probe`。安装包固定两者 Digest，不使用 latest。
 
 ```bash
 mkdir -m 700 narbe-beta6 && cd narbe-beta6
-curl -fL --retry 3 -o narbe-v0.1.0-beta.7-install.tar.gz https://github.com/pixingzoudaiyuexing/Narbe/releases/download/v0.1.0-beta.7/narbe-v0.1.0-beta.7-install.tar.gz
-curl -fL --retry 3 -o SHA256SUMS https://github.com/pixingzoudaiyuexing/Narbe/releases/download/v0.1.0-beta.7/SHA256SUMS
-curl -fL --retry 3 -o release-evidence.json https://github.com/pixingzoudaiyuexing/Narbe/releases/download/v0.1.0-beta.7/release-evidence.json
+curl -fL --retry 3 -o narbe-v0.1.0-beta.8-install.tar.gz https://github.com/pixingzoudaiyuexing/Narbe/releases/download/v0.1.0-beta.8/narbe-v0.1.0-beta.8-install.tar.gz
+curl -fL --retry 3 -o SHA256SUMS https://github.com/pixingzoudaiyuexing/Narbe/releases/download/v0.1.0-beta.8/SHA256SUMS
+curl -fL --retry 3 -o release-evidence.json https://github.com/pixingzoudaiyuexing/Narbe/releases/download/v0.1.0-beta.8/release-evidence.json
 sha256sum -c SHA256SUMS
-tar -xzf narbe-v0.1.0-beta.7-install.tar.gz
+tar -xzf narbe-v0.1.0-beta.8-install.tar.gz
 ./install.sh
 ```
 
 首次安装设置管理员密码，默认仅绑定 `127.0.0.1:8080`。国内 Probe 另在受控国内设备运行同包的 `./install-probe.sh`，通过可信 HTTPS 主动连接管理端，无需国内入站端口、不持有云 Token。先核实容器实际出口，不把物理位置当作国内直连证据。
 
-**已有 beta.6 不要直接把新包覆盖原目录，也不要在新目录启动另一项目。** [beta.6→beta.7 安全升级命令](release/README.md)会核实实际目录、Compose 项目和 Volume，停机完整备份后只替换 `image.env`，保留 SQLite、master.key、管理员密码、云账号、代理、端口和 Origin。不使用 `down -v`；回滚依赖完整升级前备份，旧镜像不证明新数据反向兼容。Owner 现有部署不会被自动修改。
+**已有 beta.7 不要直接把新包覆盖原目录，也不要在新目录启动另一项目。** [beta.7→beta.8 安全升级命令](release/README.md)会核实实际目录、Compose 项目和 Volume，停机完整备份后只替换 `image.env`，保留 SQLite、master.key、管理员密码、云账号、代理、端口和 Origin。不使用 `down -v`；回滚依赖完整升级前备份，旧镜像不证明新数据反向兼容。Owner 现有部署不会被自动修改。
 
 ## 源码开发安装
 
@@ -121,4 +121,4 @@ macOS 浏览器验证默认使用已安装的 Google Chrome；其他环境使用
 
 AWS 动态地址停启/EIP、Azure 静态 Public IP、Linode legacy/新式 Interfaces/保留 IPv4、DigitalOcean Reserved IP 分别按实际 API 提供能力；额外地址不冒充主 IP 已改变，旧收费资源须检查。预算为估算，停止任务不代表全部资源删除或停止计费。
 
-[功能与安全边界](docs/CN_CONNECTIVITY.md)、[四云矩阵与来源](docs/CN_PROVIDER_SOURCES.md)、[Probe 协议与安全边界](docs/PROBE.md)保留完整候选工程记录；其中离线候选构建/安装步骤属于历史流程，公开 beta.7 以上面的 Release 安装说明为准。未执行真实收费云写或真实被墙 IP E2E。
+[功能与安全边界](docs/CN_CONNECTIVITY.md)、[四云矩阵与来源](docs/CN_PROVIDER_SOURCES.md)、[Probe 协议与安全边界](docs/PROBE.md)保留完整候选工程记录；其中离线候选构建/安装步骤属于历史流程，公开 beta.8 以上面的 Release 安装说明为准。未执行真实收费云写或真实被墙 IP E2E。

@@ -2,7 +2,7 @@
 set -euo pipefail
 version=$(cat release/VERSION)
 image=ghcr.io/pixingzoudaiyuexing/narbe
-[[ "$version" = v0.1.0-beta.7 ]]
+[[ "$version" = v0.1.0-beta.8 ]]
 [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
 [[ "$AUTHORIZED_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
 [[ "$AUTHORIZED_SOURCE_SHA" = "$GITHUB_SHA" ]]

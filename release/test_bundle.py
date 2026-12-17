@@ -19,7 +19,7 @@ spec=importlib.util.spec_from_file_location('bundle',root/'bundle.py');bundle=im
 class Packaging(unittest.TestCase):
     def record(self):
         sha='b'*40
-        auth={'mode':bundle.MODE,'authorizedBy':'Owner','authorizationDate':'2026-12-13','authorizationText':'发布镜像','manualIndependentReview':'not-performed-for-this-candidate','applicationBaselineSha':bundle.BASELINE,'version':bundle.VERSION}
+        auth={'mode':bundle.MODE,'authorizedBy':'Owner','authorizationDate':'2026-12-17','authorizationText':'发布镜像','manualIndependentReview':'not-performed-for-this-candidate','applicationBaselineSha':bundle.BASELINE,'version':bundle.VERSION}
         r={'version':bundle.VERSION,'image':bundle.IMAGE,'digest':'sha256:'+'a'*64,'sourceSha':sha,'authorizedSourceSha':sha,'releaseMode':bundle.MODE,'applicationBaselineSha':bundle.BASELINE,'ownerAuthorization':auth,'workflowUrl':'https://github.com/pixingzoudaiyuexing/Narbe/actions/runs/123'}
         r['manifest']={'manifests':[{'platform':{'os':'linux','architecture':a},'digest':'sha256:'+d*64} for a,d in [('amd64','d'),('arm64','e')]]}
         r['probe']={'image':bundle.IMAGE,'tag':bundle.VERSION+'-probe','sourceSha':sha,'digest':'sha256:'+'f'*64,'manifest':copy.deepcopy(r['manifest'])}

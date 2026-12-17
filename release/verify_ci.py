@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only exact-source CI gate for the Owner-authorized beta.7 release.
+"""Read-only exact-source CI gate for the Owner-authorized beta.8 release.
 
 Only the canonical repository's push CI on the release branch is eligible.
 The newest matching run, all its jobs, and all their steps must succeed.
@@ -50,7 +50,7 @@ class GitHubAPI:
             'Accept': 'application/vnd.github+json',
             'Authorization': 'Bearer ' + self.token,
             'X-GitHub-Api-Version': '2022-11-28',
-            'User-Agent': 'Narbe-beta7-exact-source-ci-gate',
+            'User-Agent': 'Narbe-beta8-exact-source-ci-gate',
         })
         try:
             with self.opener.open(request, timeout=min(30, timeout)) as response:

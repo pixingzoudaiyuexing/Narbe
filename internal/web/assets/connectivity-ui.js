@@ -401,7 +401,7 @@ export async function connectivityPage(el, { api, esc, formAction, toast }) {
       )
         throw Error("未取得有效的注册凭据，请核实探针记录");
       const area = el.querySelector("[data-probe-registration-result]");
-      area.innerHTML = `<div class="notice">注册凭据只展示这一次，5 分钟后失效。仅交给这台探针，不包含云账号密钥；离开页面即清除。</div><p class="help">使用正式测试版 <span class="mono">v0.1.0-beta.7</span> 探针镜像，安装包已固定不可变 Digest。管理端必须可通过可信 HTTPS 访问。</p><label class="field">一次性注册凭据<input readonly data-probe-token autocomplete="off"></label><p class="help">从 GitHub 的 Narbe v0.1.0-beta.7 Release 下载并解压正式安装包，在探针机器的解压目录运行下列命令，按提示输入管理端 HTTPS 地址及上方一次性凭据。不要把云厂商 Token 填入探针。</p><pre class="probe-deploy-command">./install-probe.sh
+      area.innerHTML = `<div class="notice">注册凭据只展示这一次，5 分钟后失效。仅交给这台探针，不包含云账号密钥；离开页面即清除。</div><p class="help">使用正式测试版 <span class="mono">v0.1.0-beta.8</span> 探针镜像，安装包已固定不可变 Digest。管理端必须可通过可信 HTTPS 访问。</p><label class="field">一次性注册凭据<input readonly data-probe-token autocomplete="off"></label><p class="help">从 GitHub 的 Narbe v0.1.0-beta.8 Release 下载并解压正式安装包，在探针机器的解压目录运行下列命令，按提示输入管理端 HTTPS 地址及上方一次性凭据。不要把云厂商 Token 填入探针。</p><pre class="probe-deploy-command">./install-probe.sh
 
 ./install-probe.sh status
 ./install-probe.sh logs</pre><p class="help">安装器拉取已发布镜像，不在探针机器编译源码。已有配置和身份保留；在线及实际出口以后台状态为准。</p><button type="button" data-probe-clear>清除页面中的凭据</button>`;

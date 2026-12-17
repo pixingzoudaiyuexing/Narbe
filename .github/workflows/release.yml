@@ -10,14 +10,14 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: narbe-v0.1.0-beta.7-release
+  group: narbe-v0.1.0-beta.8-release
   cancel-in-progress: false
 env:
   # Explicit Owner test-release authorization; no new formal review is claimed.
-  AUTHORIZED_SOURCE_SHA: ${{ vars.NARBE_BETA7_OWNER_AUTHORIZED_SHA }}
+  AUTHORIZED_SOURCE_SHA: ${{ vars.NARBE_BETA8_OWNER_AUTHORIZED_SHA }}
 jobs:
   source-gate:
-    if: github.repository == 'pixingzoudaiyuexing/Narbe' && vars.NARBE_BETA7_OWNER_AUTHORIZED_SHA != ''
+    if: github.repository == 'pixingzoudaiyuexing/Narbe' && vars.NARBE_BETA8_OWNER_AUTHORIZED_SHA != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions:
@@ -102,7 +102,7 @@ jobs:
         run: |
           set -euo pipefail
           version=$(cat release/VERSION)
-          test "$version" = v0.1.0-beta.7
+          test "$version" = v0.1.0-beta.8
           host_arch=$(uname -m)
           case "$ARCH:$host_arch" in amd64:x86_64|arm64:aarch64) ;; *) exit 1 ;; esac
           builder="narbe-release-$GITHUB_RUN_ID-$ARCH"
@@ -205,8 +205,8 @@ jobs:
           image=$(python3 -c 'import json; r=json.load(open(".local/release-metadata/release.json")); print(r["image"]+":"+r["version"]+"@"+r["digest"])')
           docker pull --platform "linux/$ARCH" "$image"
           python3 release/test_install.py --image "$image" --arch "$ARCH" --revision "$GITHUB_SHA"
-          docker pull "ghcr.io/pixingzoudaiyuexing/narbe:v0.1.0-beta.6@sha256:264997b432437003150501175ffc35f5ea6cec4025f16e502a0092279439bbc9"
-          python3 scripts/test_upgrade.py --old-image "ghcr.io/pixingzoudaiyuexing/narbe:v0.1.0-beta.6@sha256:264997b432437003150501175ffc35f5ea6cec4025f16e502a0092279439bbc9" --new-image "$image" --existing-connectivity-schema
+          docker pull "ghcr.io/pixingzoudaiyuexing/narbe:v0.1.0-beta.7@sha256:91484cb0efb706f50888af6af48568328bb4bb55aac13d346c1782ab385a075a"
+          python3 scripts/test_upgrade.py --old-image "ghcr.io/pixingzoudaiyuexing/narbe:v0.1.0-beta.7@sha256:91484cb0efb706f50888af6af48568328bb4bb55aac13d346c1782ab385a075a" --new-image "$image" --existing-connectivity-schema
           probe_image=$(python3 -c 'import json; r=json.load(open(".local/release-metadata/release.json"))["probe"]; print(r["image"]+":"+r["tag"]+"@"+r["digest"])')
           docker pull --platform "linux/$ARCH" "$probe_image"
           NARBE_PROBE_IMAGE="$probe_image" python3 scripts/test_probe_runtime.py

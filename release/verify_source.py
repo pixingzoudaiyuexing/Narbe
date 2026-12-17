@@ -166,11 +166,11 @@ def verify(app, release, head):
             'postReviewTextChanges': sorted(changed(release, head))}
 
 
-# beta.7 is an explicit Owner test-release authorization, not a claim that the
+# beta.8 is an explicit Owner test-release authorization, not a claim that the
 # candidate received a new formal Independent Reviewer verdict.
-TEST_VERSION='v0.1.0-beta.7'
+TEST_VERSION='v0.1.0-beta.8'
 TEST_MODE='owner-authorized-test-release'
-TEST_APPLICATION_BASELINE='b83a220aab79ff6eaf495f9e6f8335f3b1d876a5'
+TEST_APPLICATION_BASELINE='84af0a499a486889999c8623e5ccb22f32292eeb'
 TEST_RELEASE_FILES=frozenset({
  '.github/workflows/release.yml',
  'release/VERSION','release/publish.sh','release/verify_source.py','release/test_verify_source.py',
@@ -182,10 +182,10 @@ TEST_RELEASE_FILES=frozenset({
 # The sole application-file exception is a literal deployment-instructions
 # update. Populated with the exact reviewed old/new text; arbitrary JS fails.
 TEST_UI_REPLACEMENTS=[
- ('使用正式测试版 <span class="mono">v0.1.0-beta.6</span>',
-  '使用正式测试版 <span class="mono">v0.1.0-beta.7</span>'),
- ('从 GitHub 的 Narbe v0.1.0-beta.6 Release',
-  '从 GitHub 的 Narbe v0.1.0-beta.7 Release'),
+ ('使用正式测试版 <span class="mono">v0.1.0-beta.7</span>',
+  '使用正式测试版 <span class="mono">v0.1.0-beta.8</span>'),
+ ('从 GitHub 的 Narbe v0.1.0-beta.7 Release',
+  '从 GitHub 的 Narbe v0.1.0-beta.8 Release'),
 ]
 
 def verify_test_release(authorized,head):
@@ -207,13 +207,13 @@ def verify_test_release(authorized,head):
   expected_ui=expected_ui.replace(old,new,1)
  if subprocess.check_output(['git','show',head+':'+ui]).decode('utf-8')!=expected_ui:raise ValueError('Unauthorized frontend change beyond deployment instructions')
  authorization=json.loads(git('show',head+':release/OWNER_AUTHORIZATION.json'))
- expected={'mode':TEST_MODE,'authorizedBy':'Owner','authorizationDate':'2026-12-13',
+ expected={'mode':TEST_MODE,'authorizedBy':'Owner','authorizationDate':'2026-12-17',
   'authorizationText':'发布镜像','manualIndependentReview':'not-performed-for-this-candidate',
   'applicationBaselineSha':baseline,'version':TEST_VERSION}
  if any(authorization.get(k)!=v for k,v in expected.items()):raise ValueError('Explicit current Owner test-release authorization is missing or inconsistent')
  forbidden={'applicationReviewedSha','releaseReviewedSha','independentReview','deliveryEvidenceSha'}
  if forbidden.intersection(authorization):raise ValueError('Owner test release must not impersonate independent review')
- if git('show',head+':release/VERSION')!=TEST_VERSION:raise ValueError('Test release version does not match beta.7')
+ if git('show',head+':release/VERSION')!=TEST_VERSION:raise ValueError('Test release version does not match beta.8')
  clean_build_inputs(head)
  return {'releaseMode':TEST_MODE,'sourceSha':head,'authorizedSourceSha':authorized,
   'applicationBaselineSha':baseline,'ownerAuthorization':authorization,'version':TEST_VERSION,
