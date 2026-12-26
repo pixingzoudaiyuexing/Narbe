@@ -255,6 +255,13 @@ func (l *Linode) LinodeRead(ctx context.Context, view, id, period string, page i
 		return l.permissions(ctx), nil
 	case "transfer":
 		return l.transfer(ctx, id, period)
+	case "instance-transfer":
+		return l.instanceTransfer(ctx, id, period)
+	case "account-transfer":
+		if id != "" || period != "" {
+			return nil, errors.New("账号流量查询仅支持当前账期")
+		}
+		return l.accountTransfer(ctx, page), nil
 	case "stats":
 		return l.stats(ctx, id, period)
 	case "billing", "invoices", "invoice":

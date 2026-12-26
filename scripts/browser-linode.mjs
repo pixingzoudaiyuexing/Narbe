@@ -460,7 +460,44 @@ await page.route("**/*", async (route) => {
                 ]
               : [],
         };
-      else if (view === "transfer")
+      else if (view === "account-transfer") {
+        const pageNumber = Number(u.searchParams.get("page"));
+        body = {
+          period: "2026-10",
+          queriedAt: 1780000000,
+          ...(billingDenied
+            ? { poolError: "当前凭据无法读取共享池" }
+            : {
+                pool: {
+                  used: 12,
+                  quota: 100,
+                  billable: 0,
+                  regions: [{ id: "id-cgk", used: 2, quota: 20, billable: 0 }],
+                },
+              }),
+          page: pageNumber,
+          pages: 2,
+          results: 26,
+          items:
+            pageNumber === 1
+              ? [
+                  {
+                    id: 42,
+                    name: "流量测试机 <img src=x>",
+                    region: "ap-northeast",
+                    usage: { usedBytes: 2 ** 30, quotaGB: 25, billableGB: 0 },
+                  },
+                ]
+              : [
+                  {
+                    id: 60,
+                    name: "第二页实例",
+                    region: "id-cgk",
+                    error: "缺少该实例的流量读取权限",
+                  },
+                ],
+        };
+      } else if (view === "transfer" || view === "instance-transfer")
         body = period
           ? {
               source: "Linode Transfer API",
@@ -873,6 +910,43 @@ try {
   await screenshot("migrate");
   job = await completeAction("migrate");
   assert.equal(job.advanced.region, "gb-lon");
+
+  await accountView("account-transfer");
+  const accountTransfer = dialog.getByRole("region", { name: "账号流量" });
+  const transferServers = dialog.getByRole("region", { name: "服务器流量" });
+  await accountTransfer.getByText("88 GiB", { exact: true }).waitFor();
+  await accountTransfer.getByText("独立地区流量池（1 个）").click();
+  await accountTransfer.getByText("18 GiB", { exact: true }).waitFor();
+  await accountTransfer.getByText("独立地区流量池（1 个）").click();
+  await transferServers.getByText("已用 1 GiB").waitFor();
+  await transferServers
+    .getByText("流量测试机 <img src=x>", { exact: true })
+    .waitFor();
+  assert.equal(await transferServers.locator("img").count(), 0);
+  await screenshot("account-transfer");
+  await screenshot("account-transfer", true);
+  assert.ok(
+    await transferServers.evaluate(
+      (el) => el.scrollWidth <= el.clientWidth + 1,
+    ),
+  );
+  await transferServers.getByText("流量明细", { exact: true }).click();
+  await transferServers.getByText("本实例当月已用", { exact: true }).waitFor();
+  await transferServers.locator("[data-period]").fill("2025-01");
+  await transferServers
+    .getByRole("button", { name: "查询", exact: true })
+    .click();
+  await transferServers.getByText("公网流量合计").waitFor();
+  assert.match(await transferServers.innerText(), /3 GiB/);
+  await transferServers.getByRole("button", { name: "下一页" }).click();
+  await transferServers.getByText("第二页实例").waitFor();
+  await transferServers.getByText("缺少该实例的流量读取权限").waitFor();
+  billingDenied = true;
+  await accountTransfer.getByRole("button", { name: "刷新" }).click();
+  await accountTransfer.getByText("当前凭据无法读取共享池").waitFor();
+  await transferServers.getByText("第二页实例").waitFor();
+  billingDenied = false;
+  await close();
 
   // Billing cannot disable unrelated management; unknown values cannot become $0.
   await fresh();

@@ -1291,3 +1291,15 @@ td button.name {
     flex-wrap: wrap;
   }
 }
+
+.transfer-instance {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.transfer-instance .task-top {
+  flex-wrap: wrap;
+}
+.transfer-instance .task-top > div {
+  min-width: 0;
+}

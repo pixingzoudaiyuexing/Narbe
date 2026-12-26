@@ -793,7 +793,7 @@ function renderAccounts(el) {
       `<button class="primary" id="add-account">＋ 接入云账号</button>`,
     ) +
     (state.accounts.length
-      ? `<div class="account-list">${state.accounts.map((a, n) => `<article class="account-row"><div class="provider-icon">${esc(providers[a.provider].slice(0, 2))}</div><div class="account-info"><h3>${esc(a.name)}</h3><div class="secondary">${providers[a.provider]} · 接入于 ${date(a.created)}</div>${snapshotInfo(a.id)}</div><div class="row-actions"><button data-summary-refresh="${n}">刷新统计</button><button data-view="${n}">查看服务器</button>${a.provider === "linode" ? `<button data-billing="${n}">账单</button><button data-firewalls="${n}">云防火墙</button><button data-permissions="${n}">权限</button>` : ""}<button data-edit="${n}">编辑</button><button class="danger" data-remove="${n}">移除</button></div></article>`).join("")}</div>`
+      ? `<div class="account-list">${state.accounts.map((a, n) => `<article class="account-row"><div class="provider-icon">${esc(providers[a.provider].slice(0, 2))}</div><div class="account-info"><h3>${esc(a.name)}</h3><div class="secondary">${providers[a.provider]} · 接入于 ${date(a.created)}</div>${snapshotInfo(a.id)}</div><div class="row-actions"><button data-summary-refresh="${n}">刷新统计</button><button data-view="${n}">查看服务器</button>${a.provider === "linode" ? `<button data-account-transfer="${n}">流量查询</button><button data-billing="${n}">账单</button><button data-firewalls="${n}">云防火墙</button><button data-permissions="${n}">权限</button>` : ""}<button data-edit="${n}">编辑</button><button class="danger" data-remove="${n}">移除</button></div></article>`).join("")}</div>`
       : '<section class="panel"><div class="empty"><div class="empty-icon">◈</div><h2>还没有接入云账号</h2><p>选择云厂商并填写凭据，保存后即可查询资源。</p></div></section>') +
     '<p class="footer-note">移除账号只移除本地访问凭据，不会删除云端服务器。操作记录仍会保留。</p>';
   el.querySelector("#add-account").onclick = () => accountDialog();
@@ -804,6 +804,14 @@ function renderAccounts(el) {
           force: true,
           summary: true,
         }).catch(() => {})),
+  );
+  el.querySelectorAll("[data-account-transfer]").forEach(
+    (b) =>
+      (b.onclick = () =>
+        linodeAccount(
+          state.accounts[+b.dataset.accountTransfer],
+          "account-transfer",
+        )),
   );
   el.querySelectorAll("[data-billing]").forEach(
     (b) =>
