@@ -215,9 +215,10 @@ function firewallView(data, full) {
   });
   return { ...data, items };
 }
-async function read(acc, view, parameters = {}) {
+async function read(acc, view, parameters = {}, signal) {
   const reply = await ctx.api(
     "linode?" + new URLSearchParams({ accountId: acc.id, view, ...parameters }),
+    { signal },
   );
   if (
     reply.accountId !== acc.id ||
@@ -230,7 +231,7 @@ async function read(acc, view, parameters = {}) {
   if (view === "firewall") return firewallRecord(reply.data);
   return reply.data;
 }
-export async function loadFirewallOptions(form, aid) {
+export async function loadFirewallOptions(form, aid, saved) {
   const picker = form.querySelector(".firewall-picker");
   if (!picker) return;
   picker.dataset.invalid = "true";
@@ -241,6 +242,16 @@ export async function loadFirewallOptions(form, aid) {
     picker.querySelector("[data-custom]").hidden = mode !== "custom";
   };
   form.elements.firewallMode.onchange = show;
+  if (saved) {
+    form.elements.firewallMode.value = saved.mode;
+    if (saved.mode === "custom" && saved.rules) {
+      form.elements.inPolicy.value = saved.rules.inbound_policy;
+      form.elements.outPolicy.value = saved.rules.outbound_policy;
+      for (const direction of ["inbound", "outbound"])
+        for (const rule of saved.rules[direction] || [])
+          addRule(form, { ...rule, direction });
+    }
+  }
   show();
   form.querySelector("[data-add-rule]").onclick = () => addRule(form);
   try {
@@ -258,6 +269,15 @@ export async function loadFirewallOptions(form, aid) {
     for (const option of form.elements.firewallID.options) {
       const f = v.items.find((f) => String(f.id) === option.value);
       if (f) option.dataset.snapshot = f.snapshot;
+    }
+    if (
+      saved?.mode === "existing" &&
+      form.elements.firewallMode.value === "existing"
+    ) {
+      form.elements.firewallID.value = String(saved.id);
+      if (!form.elements.firewallID.value)
+        picker.querySelector("[data-firewall-error]").textContent =
+          "上次使用的防火墙已不可用，请重新选择。";
     }
   } catch (e) {
     if (form.isConnected) {
@@ -306,7 +326,7 @@ export async function linodeDetails(i, acc, v) {
     const s = await read(acc, "instance", { target: i.id });
     if (!container.isConnected) return;
     s.instance.regionName = regionLabel(v.regions, i.region, i.regionName);
-    container.innerHTML = `${instanceSummary(s, acc)}<div class="detail-tabs"><button data-detail="manage">管理</button><button data-detail="transfer">流量</button><button data-detail="stats">运行监控</button><button data-detail="firewall-bind">云防火墙</button></div><div class="detail-content"></div>`;
+    container.innerHTML = `${instanceSummary(s, acc)}<div class="detail-tabs"><button data-detail="manage">管理</button><button data-detail="transfer">流量</button><button data-detail="stats">运行监控</button><button data-detail="firewall-bind">云防火墙</button><button data-detail="ip">公网 IP</button></div><div class="detail-content"></div>`;
     const pane = container.querySelector(".detail-content");
     let seq = 0;
     const show = async (view) => {
@@ -321,6 +341,10 @@ export async function linodeDetails(i, acc, v) {
               (b) =>
                 (b.onclick = () => advancedDialog(s, acc, b.dataset.advanced)),
             );
+          return;
+        }
+        if (view === "ip") {
+          ctx.showIPManagement(i, acc);
           return;
         }
         if (view === "firewall-bind") {
@@ -376,7 +400,14 @@ function chart(series) {
     .join(" ");
   return `<article class="metric-chart"><h3>${escape(series.label)} · ${escape(series.unit)}</h3><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escape(series.label)}真实监控折线"><line x1="10" y1="120" x2="590" y2="120" class="chart-axis"/><polyline points="${coords}" class="chart-line"/></svg><div class="chart-caption">${new Date(min).toLocaleString("zh-CN")} — ${new Date(points.at(-1)[0]).toLocaleString("zh-CN")} · 最大 ${val(max, series.unit)} · ${series.sampleSeconds ? `采样${series.sampleSeconds}秒` : "采样间隔不规则或未确认"}${step > 1 ? " · 图表抽样显示，原始点未改动" : ""}</div></article>`;
 }
-async function metricsPane(pane, acc, id, view, alive) {
+async function metricsPane(
+  pane,
+  acc,
+  id,
+  view,
+  alive,
+  { instanceOnly = false } = {},
+) {
   pane.innerHTML = `<div class="row-actions"><label>统计月份<input type="month" data-period max="${new Date().toISOString().slice(0, 7)}"></label><button data-query>查询</button><span class="help">留空：${view === "stats" ? "过去24小时" : "当前自然月"}</span></div><div data-result></div>`;
   const result = pane.querySelector("[data-result]");
   let seq = 0;
@@ -390,12 +421,15 @@ async function metricsPane(pane, acc, id, view, alive) {
         period === new Date().toISOString().slice(0, 7)
       )
         period = "";
-      const data = await read(acc, view, { target: id, period });
+      const data = await read(acc, instanceOnly ? "instance-transfer" : view, {
+        target: id,
+        period,
+      });
       if (!alive() || mine !== seq || !result.isConnected) return;
       if (view === "stats")
         result.innerHTML = `<p class="help">${escape(data.source)} · ${escape(data.period)} · 查询于${when(data.queriedAt)}；时间按本地时区显示</p><div class="charts">${data.series.map(chart).join("")}</div>`;
       else
-        result.innerHTML = `<p class="help">${escape(data.source)} · ${escape(data.period)} · 查询于${when(data.queriedAt)}</p><dl class="summary"><dt>本实例当月已用</dt><dd>${bytes(data.usedBytes ?? data.totalBytes)}</dd><dt>本实例贡献流量额度</dt><dd>${val(data.quotaGB, "GiB（官方GB）")}</dd><dt>官方报告计费量</dt><dd>${val(data.billableGB, "GiB（官方GB）")}</dd><dt>入站 / 出站</dt><dd>${bytes(data.inBytes)} / ${bytes(data.outBytes)}</dd></dl><p class="notice">实例额度贡献给共享流量池，不是独享剩余额度；是否收费以官方报告及最终账单为准。</p>${data.accountPool ? `<h3>账户共享池（当前月）</h3><p>已用 ${val(data.accountPool.usedGB, "GiB")} / 总额度 ${val(data.accountPool.quotaGB, "GiB")} · 官方计费量 ${val(data.accountPool.billableGB, "GiB")}</p>` : `<p class="help">${escape(data.accountError || "历史月未查询当前账户共享池")}</p>`}`;
+        result.innerHTML = `<p class="help">${escape(data.source)} · ${escape(data.period)} · 查询于${when(data.queriedAt)}</p><dl class="summary"><dt>${period ? "公网流量合计" : "本实例当月已用"}</dt><dd>${bytes(period ? data.totalBytes : (data.usedBytes ?? data.totalBytes))}</dd><dt>本实例贡献流量额度</dt><dd>${val(data.quotaGB, "GiB（官方GB）")}</dd><dt>官方报告计费量</dt><dd>${val(data.billableGB, "GiB（官方GB）")}</dd><dt>入站 / 出站</dt><dd>${bytes(data.inBytes)} / ${bytes(data.outBytes)}</dd></dl><p class="notice">实例额度贡献给共享流量池，不是独享剩余额度；是否收费以官方报告及最终账单为准。</p>${instanceOnly ? "" : data.accountPool ? `<h3>账户共享池（当前月）</h3><p>已用 ${val(data.accountPool.usedGB, "GiB")} / 总额度 ${val(data.accountPool.quotaGB, "GiB")} · 官方计费量 ${val(data.accountPool.billableGB, "GiB")}</p>` : `<p class="help">${escape(data.accountError || "历史月未查询当前账户共享池")}</p>`}`;
     } catch (e) {
       if (alive() && mine === seq)
         result.innerHTML = `<p class="error-box">${escape(e.message)}</p>`;
@@ -627,7 +661,121 @@ async function advancedDialog(s, acc, action) {
   if (needsCatalog && !["clone", "migrate"].includes(action)) await load();
 }
 
+function billingPromotions(promotions) {
+  const amount = (n) =>
+    typeof n === "string" && /^\d+(?:\.\d+)?$/.test(n.trim())
+      ? `${escape(n.trim())} USD`
+      : "官方未提供";
+  const rows = !Array.isArray(promotions)
+    ? '<p class="help">Linode 未提供赠金信息</p>'
+    : promotions.length === 0
+      ? '<p class="help">暂无有效赠金</p>'
+      : promotions
+          .map(
+            ({ summary, creditRemaining, monthCreditRemaining, expiresAt }) => {
+              const expiry = expiresAt
+                ?.trim()
+                .replace(/^(\d{4}-\d{2}-\d{2})T/, "$1 ");
+              return `<dl class="summary">
+              ${summary ? `<dt>活动</dt><dd>${escape(summary)}</dd>` : ""}
+              <dt>总剩余</dt><dd>${amount(creditRemaining)}</dd>
+              <dt>本月可抵扣</dt><dd>${amount(monthCreditRemaining)}</dd>
+              <dt>到期时间</dt><dd>${expiry ? escape(expiry) : "官方未提供"}</dd>
+            </dl>`;
+            },
+          )
+          .join("");
+  return `<section aria-labelledby="linode-promotions-title"><h3 id="linode-promotions-title">活动赠金</h3>${rows}</section>`;
+}
+
+const gib = (n) => val(n, "GiB");
+const usageGiB = (n) => (n == null ? "官方未提供" : gib(n / 2 ** 30));
+
+function poolSummary(pool, error) {
+  if (!pool)
+    return `<p class="error-box">${escape(error || "共享池信息未提供")}</p>`;
+  const remaining = (row) =>
+    row.used == null || row.quota == null
+      ? null
+      : Math.max(0, row.quota - row.used);
+  return `<dl class="summary"><dt>已用</dt><dd>${gib(pool.used)}</dd><dt>总额度</dt><dd>${gib(pool.quota)}</dd><dt>剩余额度</dt><dd>${gib(remaining(pool))}</dd><dt>官方计费量</dt><dd>${gib(pool.billable)}</dd></dl>
+    ${pool.regions?.length ? `<details><summary>独立地区流量池（${pool.regions.length} 个）</summary>${pool.regions.map((row) => `<article class="transfer-instance"><strong>${escape(row.id)}</strong><dl class="summary"><dt>已用</dt><dd>${gib(row.used)}</dd><dt>总额度</dt><dd>${gib(row.quota)}</dd><dt>剩余额度</dt><dd>${gib(remaining(row))}</dd><dt>官方计费量</dt><dd>${gib(row.billable)}</dd></dl></article>`).join("")}</details>` : ""}`;
+}
+
+function transferRows(data, page) {
+  if (data.listError)
+    return `<p class="error-box">${escape(data.listError)}</p>${page > 1 ? "<button data-back-transfer>返回第一页</button>" : ""}`;
+  if (!data.items.length) return "<p>当前凭据可见范围内没有服务器。</p>";
+  return (
+    data.items
+      .map(
+        (row, i) =>
+          `<article class="transfer-instance"><div class="task-top"><div><strong>${escape(row.name)}</strong><div class="secondary">${escape(row.region)}</div></div><div>${row.usage?.usedBytes == null && row.usage?.totalBytes != null ? `公网合计 ${usageGiB(row.usage.totalBytes)}` : `已用 ${usageGiB(row.usage?.usedBytes)}`}</div></div>${row.error ? `<p class="error-box">${escape(row.error)}</p>` : `<p class="help">贡献额度 ${gib(row.usage?.quotaGB)} · 官方计费量 ${gib(row.usage?.billableGB)}</p>`}<details data-transfer-instance="${i}"><summary>流量明细</summary><div data-transfer-detail></div></details></article>`,
+      )
+      .join("") +
+    `<div class="pagination"><button data-prev-transfer ${page <= 1 ? "disabled" : ""}>上一页</button><span>第 ${page} / ${data.pages} 页 · 共 ${data.results} 台</span><button data-next-transfer ${page >= data.pages ? "disabled" : ""}>下一页</button></div>`
+  );
+}
+
+async function linodeAccountTransfer(acc) {
+  ctx.openDialog(
+    "Linode 流量查询",
+    `<p class="sub">${escape(acc.name)}</p><div data-account-transfer-result></div>`,
+  );
+  const pane = ctx.dialog.querySelector("[data-account-transfer-result]");
+  let request;
+  const alive = () => ctx.dialog.open && pane.isConnected;
+  ctx.dialog.addEventListener("close", () => request?.abort(), { once: true });
+  async function load(page = 1) {
+    request?.abort();
+    const controller = new AbortController();
+    request = controller;
+    pane.innerHTML =
+      '<p class="loading" role="status">正在查询账号和本页服务器流量…</p>';
+    try {
+      const data = await read(
+        acc,
+        "account-transfer",
+        { page: String(page) },
+        controller.signal,
+      );
+      if (!alive() || request !== controller) return;
+      pane.innerHTML = `<p class="help">${escape(data.period)} · 查询于${when(data.queriedAt)}</p>
+        <section aria-label="账号流量"><div class="row-actions"><h3>账号共享流量池</h3><button data-refresh-transfer>刷新</button></div>${poolSummary(data.pool, data.poolError)}</section>
+        <section aria-label="服务器流量"><h3>服务器流量</h3><p class="help">显示本月数据。展开「流量明细」可查单台服务器和历史月份。</p>${transferRows(data, page)}</section>`;
+      pane.querySelector("[data-refresh-transfer]").onclick = () => load(page);
+      const back = pane.querySelector("[data-back-transfer]");
+      if (back) back.onclick = () => load();
+      const prev = pane.querySelector("[data-prev-transfer]");
+      const next = pane.querySelector("[data-next-transfer]");
+      if (prev) prev.onclick = () => load(page - 1);
+      if (next) next.onclick = () => load(page + 1);
+      pane.querySelectorAll("[data-transfer-instance]").forEach((details) => {
+        details.addEventListener("toggle", () => {
+          const detail = details.querySelector("[data-transfer-detail]");
+          if (!details.open || detail.childElementCount || !alive()) return;
+          const row = data.items[Number(details.dataset.transferInstance)];
+          metricsPane(
+            detail,
+            acc,
+            String(row.id),
+            "transfer",
+            () => alive() && detail.isConnected,
+            { instanceOnly: true },
+          );
+        });
+      });
+    } catch (e) {
+      if (!alive() || request !== controller) return;
+      pane.innerHTML = `<p class="error-box">${escape(e.message)}</p><button data-retry-transfer>重试</button>`;
+      pane.querySelector("[data-retry-transfer]").onclick = () => load(page);
+    }
+  }
+  await load();
+}
+
 export async function linodeAccount(acc, view = "billing") {
+  if (view === "account-transfer") return linodeAccountTransfer(acc);
   ctx.openDialog(
     view === "billing" ? "Linode账单" : "Linode云防火墙",
     '<p class="loading">正在读取…</p>',
@@ -640,7 +788,6 @@ export async function linodeAccount(acc, view = "billing") {
     try {
       if (view === "billing") {
         const account = await read(acc, "billing");
-        const data = await read(acc, "invoices", { page: String(page) });
         if (!pane.isConnected || seq !== generation) return;
         const balance = account.balance;
         const balanceText =
@@ -651,7 +798,20 @@ export async function linodeAccount(acc, view = "billing") {
               : balance < 0
                 ? `账户抵扣额度 ${val(-balance, "USD")}`
                 : "当前无余额";
-        pane.innerHTML = `<h3>${escape(acc.name)} · ${balanceText}</h3><p>未出账估算 ${val(account.uninvoiced, "USD")}</p><p class="notice">${escape(account.estimateNote)}；正余额不等于已逾期，付款状态以云控制台为准。</p><p class="help">${escape(account.source)} · 查询于${when(account.queriedAt)}</p><div class="table-wrap"><table><thead><tr><th>账单日期 / 名称</th><th>实际金额</th><th>状态</th><th></th></tr></thead><tbody>${data.invoices.data.map((i) => `<tr><td>${escape(i.date)}<br>${escape(i.label)}</td><td>${val(i.total, "USD")}</td><td>已生成；付款状态未提供</td><td><button data-invoice="${i.id}">详情</button></td></tr>`).join("")}</tbody></table></div>${!data.invoices.data.length ? "<p>暂无账单</p>" : ""}<div class="pagination"><button data-prev ${page <= 1 ? "disabled" : ""}>上一页</button><span>第${page}/${data.invoices.pages}页</span><button data-next ${page >= data.invoices.pages ? "disabled" : ""}>下一页</button></div><div data-invoice-detail></div>`;
+        pane.innerHTML = `<h3>${escape(acc.name)} · ${balanceText}</h3><p>未出账估算 ${val(account.uninvoiced, "USD")}</p><p class="notice">${escape(account.estimateNote)}；正余额不等于已逾期，付款状态以云控制台为准。</p><p class="help">${escape(account.source)} · 查询于${when(account.queriedAt)}</p>${billingPromotions(account.promotions)}<div data-invoices><p class="loading">正在读取账单列表…</p></div>`;
+        const invoices = pane.querySelector("[data-invoices]");
+        let data;
+        try {
+          data = await read(acc, "invoices", { page: String(page) });
+        } catch (e) {
+          if (!invoices.isConnected || seq !== generation) return;
+          invoices.innerHTML = `<p class="error-box">账单列表读取失败。${escape(e.message)}</p><button data-retry-invoices>重试</button>`;
+          invoices.querySelector("[data-retry-invoices]").onclick = () =>
+            load(page);
+          return;
+        }
+        if (!invoices.isConnected || seq !== generation) return;
+        invoices.innerHTML = `<div class="table-wrap"><table><thead><tr><th>账单日期 / 名称</th><th>实际金额</th><th>状态</th><th></th></tr></thead><tbody>${data.invoices.data.map((i) => `<tr><td>${escape(i.date)}<br>${escape(i.label)}</td><td>${val(i.total, "USD")}</td><td>已生成；付款状态未提供</td><td><button data-invoice="${i.id}">详情</button></td></tr>`).join("")}</tbody></table></div>${!data.invoices.data.length ? "<p>暂无账单</p>" : ""}<div class="pagination"><button data-prev ${page <= 1 ? "disabled" : ""}>上一页</button><span>第${page}/${data.invoices.pages}页</span><button data-next ${page >= data.invoices.pages ? "disabled" : ""}>下一页</button></div><div data-invoice-detail></div>`;
         pane.querySelector("[data-prev]").onclick = () => load(page - 1);
         pane.querySelector("[data-next]").onclick = () => load(page + 1);
         pane

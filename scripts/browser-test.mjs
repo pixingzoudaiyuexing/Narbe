@@ -163,6 +163,42 @@ try {
     .locator("td .name")
     .filter({ hasText: "browser-server" })
     .waitFor();
+  await page.locator("#create").click();
+  const restored = page.locator("#create-form");
+  await restored
+    .locator('select[name="image"] option[value="im"]:checked')
+    .waitFor({ state: "attached" });
+  assert.match(
+    await restored.locator('input[name="name"]').inputValue(),
+    /^narbe-[0-9a-f]{16}$/,
+  );
+  assert.equal(
+    await restored.locator('select[name="region"]').inputValue(),
+    "r",
+  );
+  assert.equal(await restored.locator('select[name="plan"]').inputValue(), "p");
+  assert.equal(
+    await restored.locator('select[name="key"]').inputValue(),
+    "key",
+  );
+  assert.equal(
+    await restored.locator('input[name="quantity"]').inputValue(),
+    "1",
+  );
+  await restored.locator('input[name="quantity"]').fill("3");
+  await restored.getByRole("button", { name: "创建 3 台服务器" }).waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(
+    await restored.evaluate((form) => form.scrollWidth <= form.clientWidth + 1),
+  );
+  await page.screenshot({
+    path: screenshotDir + "/create-defaults-mobile.png",
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.screenshot({
+    path: screenshotDir + "/create-defaults-desktop.png",
+  });
+  await restored.getByRole("button", { name: "取消", exact: true }).click();
   await page.screenshot({
     path: screenshotDir + "/servers-desktop.png",
     fullPage: true,

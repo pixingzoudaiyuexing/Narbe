@@ -128,6 +128,7 @@ await page.route("**/*", async (route) => {
     return route.fulfill({ status: 202, json: { id: b.id } });
   }
   if (path === "session") body = { csrf: "fixture-csrf" };
+  else if (path === "create-defaults") body = null;
   else if (path === "accounts")
     body = [
       { id: "a", name: "脚本测试账号", provider, revision: 1, created: 1 },

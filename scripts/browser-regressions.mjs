@@ -96,6 +96,7 @@ await page.route("**/api/**", async (route) => {
     aid = u.searchParams.get("accountId");
   let body;
   if (path === "session") body = { csrf: "fixture-csrf" };
+  else if (path === "create-defaults") body = null;
   else if (path === "accounts")
     body = [
       {
